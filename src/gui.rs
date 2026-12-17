@@ -1,0 +1,414 @@
+use crate::{AppState, LinkOpenMode};
+use std::process::Command;
+use std::sync::Arc;
+use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+
+const MAIN_WINDOW_LABEL: &str = "main";
+const MEGATHREAD_PET_LABEL: &str = "megathread-pet";
+const MEGATHREAD_PET_STATE_EVENT: &str = "loom-megathread-pet-state";
+
+#[derive(Clone)]
+struct LocalAppUrl(tauri::Url);
+
+#[derive(Clone)]
+pub(crate) struct DesktopRuntime {
+    app: tauri::AppHandle,
+    app_url: tauri::Url,
+    port: u16,
+    browser: Arc<crate::browser::BrowserBridge>,
+}
+
+pub(crate) fn is_allowed_external_url(url: &str) -> bool {
+    if url.contains('\n') || url.contains('\r') {
+        return false;
+    }
+    let Ok(parsed) = reqwest::Url::parse(url) else {
+        return false;
+    };
+    if parsed.scheme() != "https"
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.port().is_some()
+    {
+        return false;
+    }
+
+    if (parsed.host_str() == Some("openrouter.ai") && parsed.path() == "/auth")
+        || (parsed.host_str() == Some("accounts.google.com")
+            && matches!(parsed.path(), "/o/oauth2/v2/auth" | "/o/oauth2/auth"))
+    {
+        return true;
+    }
+
+    let Ok(auth_base) = reqwest::Url::parse(crate::auth::NEON_AUTH_URL) else {
+        return false;
+    };
+    let google_init_path = format!(
+        "{}/sign-in/social/init",
+        auth_base.path().trim_end_matches('/')
+    );
+    parsed.host_str() == auth_base.host_str() && parsed.path() == google_init_path
+}
+
+/// A link that Loom may hand to the user's browser. Sign-in handoffs use the
+/// stricter allowlist above; normal Markdown links only need a safe web scheme.
+fn is_openable_link(url: &tauri::Url) -> bool {
+    if !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
+    match url.scheme() {
+        "http" | "https" => url.host_str().is_some(),
+        "mailto" => true,
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+fn parse_openable_link(raw: &str) -> Option<tauri::Url> {
+    if raw.chars().any(char::is_control) {
+        return None;
+    }
+    let url = tauri::Url::parse(raw).ok()?;
+    is_openable_link(&url).then_some(url)
+}
+
+fn is_app_url(url: &tauri::Url, port: u16) -> bool {
+    url.scheme() == "http"
+        && matches!(url.host_str(), Some("127.0.0.1") | Some("localhost"))
+        && url.port_or_known_default() == Some(port)
+}
+
+pub(crate) fn launch_system_browser(url: &str) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    let mut command = {
+        let mut command = Command::new("xdg-open");
+        command.arg(url);
+        command
+    };
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut command = Command::new("open");
+        command.arg(url);
+        command
+    };
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        let mut command = Command::new("rundll32");
+        command.arg("url.dll,FileProtocolHandler").arg(url);
+        command
+    };
+
+    command
+        .spawn()
+        .map(|_| ())
+        .map_err(|_| "Could not open the link in your browser. Please try again.".into())
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    if !is_allowed_external_url(&url) {
+        return Err("Only Loom’s approved sign-in pages can be opened here.".into());
+    }
+
+    launch_system_browser(&url)
+        .map_err(|_| "Could not open the sign-in page in your browser. Please try again.".into())
+}
+
+#[tauri::command]
+async fn set_megathread_pet_visible(
+    app: tauri::AppHandle,
+    ui_url: tauri::State<'_, LocalAppUrl>,
+    visible: bool,
+) -> Result<(), String> {
+    let app_for_main = app.clone();
+    let mut url = ui_url.0.clone();
+    let app_port = url
+        .port_or_known_default()
+        .ok_or_else(|| "Loom's local server URL has no port.".to_string())?;
+    url.query_pairs_mut()
+        .append_pair("loom-window", "megathread-pet");
+    let (result_tx, result_rx) = tokio::sync::oneshot::channel();
+
+    app.run_on_main_thread(move || {
+        let result = (|| {
+            if !visible {
+                if let Some(window) = app_for_main.get_webview_window(MEGATHREAD_PET_LABEL) {
+                    window.hide().map_err(|error| error.to_string())?;
+                }
+                let _ = app_for_main.emit_to(
+                    MAIN_WINDOW_LABEL,
+                    MEGATHREAD_PET_STATE_EVENT,
+                    serde_json::json!({ "visible": false }),
+                );
+                return Ok(());
+            }
+
+            let window = if let Some(window) = app_for_main.get_webview_window(MEGATHREAD_PET_LABEL)
+            {
+                window
+            } else {
+                let window = WebviewWindowBuilder::new(
+                    &app_for_main,
+                    MEGATHREAD_PET_LABEL,
+                    WebviewUrl::External(url),
+                )
+                .title("Megathread")
+                .inner_size(560.0, 680.0)
+                .min_inner_size(520.0, 560.0)
+                .resizable(true)
+                .decorations(false)
+                .transparent(true)
+                .shadow(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .on_navigation(move |url| is_app_url(url, app_port))
+                .build()
+                .map_err(|error| format!("Could not open the Megathread pet window: {error}"))?;
+                let keep_above = window.clone();
+                window.on_window_event(move |event| {
+                    if matches!(event, tauri::WindowEvent::Focused(_)) {
+                        let _ = keep_above.set_always_on_top(true);
+                    }
+                });
+                window
+            };
+            // Older Loom installs may retain a small pet-window size. Keep a
+            // user's larger custom size, but grow undersized windows so the
+            // reply, controls, and composer are reachable.
+            let scale = window.scale_factor().unwrap_or(1.0);
+            let minimum_width = (520.0 * scale) as u32;
+            let minimum_height = (560.0 * scale) as u32;
+            if window
+                .inner_size()
+                .map(|size| size.width < minimum_width || size.height < minimum_height)
+                .unwrap_or(false)
+            {
+                window
+                    .set_size(tauri::LogicalSize::new(560.0, 680.0))
+                    .map_err(|error| {
+                        format!("Could not resize the Megathread pet window: {error}")
+                    })?;
+            }
+            window.set_always_on_top(true).map_err(|error| {
+                format!("Could not keep the Megathread pet above other windows: {error}")
+            })?;
+            window.show().map_err(|error| error.to_string())?;
+            window.set_always_on_top(true).map_err(|error| {
+                format!("Could not keep the Megathread pet above other windows: {error}")
+            })?;
+            let _ = app_for_main.emit_to(
+                MAIN_WINDOW_LABEL,
+                MEGATHREAD_PET_STATE_EVENT,
+                serde_json::json!({ "visible": true }),
+            );
+            Ok(())
+        })();
+        let _ = result_tx.send(result);
+    })
+    .map_err(|error| format!("Could not open the Megathread pet window: {error}"))?;
+
+    result_rx
+        .await
+        .map_err(|_| "Could not open the Megathread pet window.".to_string())?
+}
+
+#[tauri::command]
+fn focus_megathread(app: tauri::AppHandle) -> Result<(), String> {
+    let window = app
+        .get_webview_window(MAIN_WINDOW_LABEL)
+        .ok_or_else(|| "Loom's main window is not available.".to_string())?;
+    window.show().map_err(|error| error.to_string())?;
+    window.set_focus().map_err(|error| error.to_string())
+}
+
+pub(crate) async fn focus_existing_main_window(runtime: DesktopRuntime) -> Result<(), String> {
+    let scheduler = runtime.app.clone();
+    let (result_tx, result_rx) = tokio::sync::oneshot::channel();
+    scheduler
+        .run_on_main_thread(move || {
+            let result = (|| {
+                let window = match runtime.app.get_webview_window(MAIN_WINDOW_LABEL) {
+                    Some(window) => window,
+                    None => create_main_window(&runtime).map_err(|error| error.to_string())?,
+                };
+                window.show().map_err(|error| error.to_string())?;
+                window.unminimize().map_err(|error| error.to_string())?;
+                window.set_focus().map_err(|error| error.to_string())
+            })();
+            let _ = result_tx.send(result);
+        })
+        .map_err(|error| format!("Could not bring Loom's window forward: {error}"))?;
+
+    result_rx
+        .await
+        .map_err(|_| "Could not bring Loom's window forward.".to_string())?
+}
+
+/// Sign-in handoffs keep the established system-browser path even when the
+/// Loom Browser tab is selected, because its profile cannot complete Loom's
+/// callback.
+fn navigation_link_mode(url: &tauri::Url) -> LinkOpenMode {
+    if is_allowed_external_url(url.as_str()) {
+        LinkOpenMode::External
+    } else {
+        crate::load_config().link_open_mode
+    }
+}
+
+fn dispatch_link(browser: Arc<crate::browser::BrowserBridge>, url: tauri::Url, mode: LinkOpenMode) {
+    std::thread::spawn(move || {
+        let result =
+            if matches!(mode, LinkOpenMode::InApp) && matches!(url.scheme(), "http" | "https") {
+                browser.open(url.as_str(), true).map(|_| ())
+            } else {
+                launch_system_browser(url.as_str())
+            };
+        if let Err(error) = result {
+            eprintln!("Loom: could not open web link: {error}");
+        }
+    });
+}
+
+fn create_main_window(runtime: &DesktopRuntime) -> Result<tauri::WebviewWindow, tauri::Error> {
+    let navigation_browser = runtime.browser.clone();
+    let new_window_browser = runtime.browser.clone();
+    let close_browser = runtime.browser.clone();
+    let port = runtime.port;
+
+    let window = WebviewWindowBuilder::new(
+        &runtime.app,
+        MAIN_WINDOW_LABEL,
+        WebviewUrl::External(runtime.app_url.clone()),
+    )
+    .title("Loom")
+    .inner_size(1280.0, 820.0)
+    .min_inner_size(900.0, 620.0)
+    .resizable(true)
+    .transparent(true)
+    .on_navigation(move |url| {
+        if is_app_url(url, port) {
+            return true;
+        }
+        if is_openable_link(url) {
+            let mode = navigation_link_mode(url);
+            dispatch_link(navigation_browser.clone(), url.clone(), mode);
+        }
+        false
+    })
+    .on_new_window(move |url, _features| {
+        if is_openable_link(&url) {
+            let mode = navigation_link_mode(&url);
+            dispatch_link(new_window_browser.clone(), url, mode);
+        }
+        tauri::webview::NewWindowResponse::Deny
+    })
+    .build()?;
+
+    window.on_window_event(move |event| {
+        if matches!(event, tauri::WindowEvent::Destroyed) {
+            let browser = close_browser.clone();
+            std::thread::spawn(move || {
+                let _ = browser.close_tab();
+            });
+        }
+    });
+    Ok(window)
+}
+
+/// Run the React frontend in Tauri's native desktop window and keep external
+/// links from replacing the Loom interface.
+pub fn run(port: u16, state: Arc<AppState>) -> anyhow::Result<()> {
+    let app_url = tauri::Url::parse(&format!("http://127.0.0.1:{port}"))?;
+    let browser = state.browser.clone();
+    let runtime_state = state.clone();
+
+    tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![
+            open_external_url,
+            set_megathread_pet_visible,
+            focus_megathread
+        ])
+        .setup(move |app| {
+            let runtime = DesktopRuntime {
+                app: app.handle().clone(),
+                app_url: app_url.clone(),
+                port,
+                browser: browser.clone(),
+            };
+            app.manage(LocalAppUrl(runtime.app_url.clone()));
+            runtime.browser.attach(runtime.app.clone());
+            *runtime_state.gui_runtime.lock().unwrap() = Some(runtime.clone());
+
+            let window = create_main_window(&runtime)?;
+            let _ = window.set_focus();
+            Ok(())
+        })
+        .run(tauri::generate_context!())?;
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn openable_links_accept_web_and_mail_only() {
+        for url in [
+            "https://example.com/article",
+            "http://example.com:8080/path",
+            "mailto:hello@example.com",
+        ] {
+            assert!(parse_openable_link(url).is_some(), "{url}");
+        }
+
+        for url in [
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "data:text/html,hello",
+            "https://user:secret@example.com",
+            "https://example.com/path\nnext",
+        ] {
+            assert!(parse_openable_link(url).is_none(), "{url}");
+        }
+    }
+
+    #[test]
+    fn only_the_loopback_loom_origin_stays_in_the_main_window() {
+        let port = 8787;
+        assert!(is_app_url(
+            &tauri::Url::parse("http://127.0.0.1:8787/").unwrap(),
+            port
+        ));
+        assert!(is_app_url(
+            &tauri::Url::parse("http://localhost:8787/chat").unwrap(),
+            port
+        ));
+        assert!(!is_app_url(
+            &tauri::Url::parse("http://127.0.0.1:9000/").unwrap(),
+            port
+        ));
+        assert!(!is_app_url(
+            &tauri::Url::parse("https://example.com/").unwrap(),
+            port
+        ));
+    }
+
+    #[test]
+    fn link_mode_defaults_to_the_default_browser() {
+        assert_eq!(LinkOpenMode::default(), LinkOpenMode::External);
+        assert_eq!(
+            serde_json::from_str::<LinkOpenMode>("\"in_app\"").unwrap(),
+            LinkOpenMode::InApp
+        );
+    }
+
+    #[test]
+    fn sign_in_links_keep_the_system_browser_path() {
+        let auth = tauri::Url::parse(
+            "https://openrouter.ai/auth?callback_url=http%3A%2F%2F127.0.0.1%3A8787%2Fapi%2Fauth",
+        )
+        .unwrap();
+        assert_eq!(navigation_link_mode(&auth), LinkOpenMode::External);
+    }
+}

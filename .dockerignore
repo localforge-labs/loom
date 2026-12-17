@@ -1,0 +1,14 @@
+.git
+.github
+target
+dist
+ui/node_modules
+ui/tsconfig.tsbuildinfo
+.env
+.env.*
+!.env.example
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3

@@ -1,0 +1,29 @@
+/target/
+/dist/
+/ui/node_modules/
+/ui/dist/
+/ui/tsconfig.tsbuildinfo
+
+# Local runtime data and generated scaffolds are not project source
+/data/
+/_45htsqn/
+/gen/
+/my_flutter_app/
+/smoke/
+/spaces/
+/with/
+
+# Local credentials and generated state
+.env
+.env.*
+!.env.example
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.log
+
+# Operating-system metadata
+.DS_Store
+Thumbs.db

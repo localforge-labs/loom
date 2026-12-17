@@ -1,0 +1,43 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Loom",
+  "version": "0.2.42",
+  "identifier": "labs.localforge.loom",
+  "build": {
+    "beforeBuildCommand": "cd ui && npm run build",
+    "frontendDist": "ui/dist"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null,
+      "capabilities": [
+        {
+          "identifier": "loom-main",
+          "description": "Loom desktop window and its approved sign-in browser handoff.",
+          "windows": [
+            "main",
+            "megathread-pet"
+          ],
+          "remote": {
+            "urls": [
+              "http://127.0.0.1:8787/*"
+            ]
+          },
+          "permissions": [
+            "core:default",
+            "core:window:allow-start-dragging",
+            "allow-open-external-url",
+            "allow-set-megathread-pet-visible"
+          ]
+        }
+      ]
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": [
+      "icons/icon.png"
+    ]
+  }
+}
