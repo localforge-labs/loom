@@ -99,6 +99,9 @@ jobs:
     steps:
       - name: Download release archive
         uses: actions/download-artifact@v8
+        env:
+          # The upstream artifact client emits only this Node 24 Buffer deprecation.
+          NODE_OPTIONS: --disable-warning=DEP0005
         with:
           name: loom-linux-release
           path: release
@@ -122,6 +125,9 @@ jobs:
     steps:
       - name: Download release archive
         uses: actions/download-artifact@v8
+        env:
+          # The upstream artifact client emits only this Node 24 Buffer deprecation.
+          NODE_OPTIONS: --disable-warning=DEP0005
         with:
           name: loom-linux-release
           path: release
