@@ -33,6 +33,7 @@ jobs:
             wget \
             file \
             libxdo-dev \
+            libgbm-dev \
             libpipewire-0.3-dev \
             libssl-dev \
             libayatana-appindicator3-dev \
