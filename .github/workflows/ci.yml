@@ -19,7 +19,9 @@ jobs:
 
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
+        env:
+          GIT_DEFAULT_HASH: sha256
 
       - name: Install Tauri system dependencies
         run: |
@@ -36,7 +38,7 @@ jobs:
             librsvg2-dev
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
@@ -76,7 +78,7 @@ jobs:
 
       - name: Upload release archive
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: loom-linux-release
           path: ${{ runner.temp }}/loom-release/*.tar.gz
@@ -93,7 +95,7 @@ jobs:
 
     steps:
       - name: Download release archive
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: loom-linux-release
           path: release
