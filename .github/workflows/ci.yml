@@ -82,13 +82,34 @@ jobs:
         run: ./scripts/package-linux.sh "$RUNNER_TEMP/loom-release"
 
       - name: Upload release archive
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v7
         with:
           name: loom-linux-release
           path: ${{ runner.temp }}/loom-release/*.tar.gz
           if-no-files-found: error
           retention-days: 7
+
+  verify-manual-artifact:
+    name: Verify manual release artifact flow
+    needs: build-and-check
+    if: github.event_name == 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Download release archive
+        uses: actions/download-artifact@v8
+        with:
+          name: loom-linux-release
+          path: release
+
+      - name: Verify installer archive contents
+        run: |
+          archive=$(find release -maxdepth 1 -type f -name '*.tar.gz' -print -quit)
+          test -n "$archive"
+          tar -tzf "$archive" > "$RUNNER_TEMP/loom-archive-contents.txt"
+          grep -Eq '/install\.sh$' "$RUNNER_TEMP/loom-archive-contents.txt"
+          grep -Eq '/README\.md$' "$RUNNER_TEMP/loom-archive-contents.txt"
 
   publish-linux:
     name: Publish tagged Linux release
