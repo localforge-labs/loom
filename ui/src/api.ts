@@ -33,6 +33,14 @@ export type Message = {
   meta?: string | null;
 };
 
+export type MemoryEntry = {
+  scope: "global" | "team_chat";
+  conversation_id: string;
+  conversation_title: string | null;
+  content: string;
+  updated_at: number;
+};
+
 export type TeamAssignmentAgent = {
   id: string;
   name: string;
@@ -56,6 +64,19 @@ export type Provider = {
   base_url: string;
   has_key: boolean;
   models: string[];
+  auth_mode?: "api_key" | "chatgpt";
+};
+
+export type ChatGPTAccount = {
+  connected: boolean;
+  email: string | null;
+  provider_id: string;
+};
+
+export type ChatGPTOAuthAttempt = {
+  id: string;
+  url: string;
+  timeout_seconds: number;
 };
 
 export type ProviderOAuthAttempt = {
@@ -87,6 +108,7 @@ export type Agent = {
   avatar_style: string;
   show_reasoning: boolean;
   supports_images?: boolean;
+  megathread_desktop_control_enabled?: boolean;
   disabled_skill_ids?: string[];
   local_access_enabled?: boolean;
   is_special?: boolean;
@@ -170,6 +192,7 @@ export type ScreenCaptureSession = {
   error: string | null;
   started_at_ms: number;
   desktop_control_enabled: boolean;
+  capture_bounds?: { x: number; y: number; width: number; height: number } | null;
 };
 
 export type ScreenCaptureFrame = {
@@ -282,6 +305,13 @@ export type CloudInfo = {
 };
 
 export type IntegrationStatus = { connected: boolean; login: string | null };
+export type ExternalIntegrationName = "notion" | "linear" | "slack";
+export type ExternalIntegrationStatus = { connected: boolean; account: string | null };
+export type ExternalIntegrationSearch = {
+  results?: Array<{ id?: string; title?: string; url?: string; last_edited_time?: string }>;
+  issues?: Array<{ identifier?: string; title?: string; description?: string; url?: string; priority?: number; state?: { name?: string }; assignee?: { name?: string }; team?: { name?: string } }>;
+  messages?: Array<{ text?: string; permalink?: string; user_name?: string; channel?: { name?: string }; ts?: string }>;
+};
 export type GitHubOAuthStatus = { configured: boolean; client_id: string };
 export type GitHubDevice = { device_code: string; user_code: string; verification_uri: string; expires_in: number; interval?: number };
 export type GitHubRepo = {
@@ -309,13 +339,21 @@ export type SkillSummary = {
 };
 
 async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    ...init,
-    headers: {
-      "content-type": "application/json",
-      ...(init?.headers || {}),
-    },
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      ...init,
+      headers: {
+        "content-type": "application/json",
+        ...(init?.headers || {}),
+      },
+    });
+  } catch (cause) {
+    const reason = cause instanceof Error ? cause.message.trim() : "";
+    throw new Error(
+      `Loom could not reach its local service for ${url}.${reason ? ` ${reason}` : " Check that Loom is still running, then retry."}`,
+    );
+  }
   const text = await res.text();
   let data: any = null;
   try {
@@ -406,6 +444,20 @@ export const api = {
     jsonFetch<{ connected: boolean }>("/api/integrations/github", { method: "DELETE" }),
   githubRepositories: () =>
     jsonFetch<{ repositories: GitHubRepo[] }>("/api/integrations/github/repos"),
+  externalIntegrationStatus: (service: ExternalIntegrationName) =>
+    jsonFetch<ExternalIntegrationStatus>(`/api/integrations/${service}`),
+  connectExternalIntegration: (service: ExternalIntegrationName, token: string) =>
+    jsonFetch<ExternalIntegrationStatus>(`/api/integrations/${service}`, {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }),
+  disconnectExternalIntegration: (service: ExternalIntegrationName) =>
+    jsonFetch<{ connected: boolean }>(`/api/integrations/${service}`, { method: "DELETE" }),
+  searchExternalIntegration: (service: ExternalIntegrationName, query: string) =>
+    jsonFetch<ExternalIntegrationSearch>(`/api/integrations/${service}/search`, {
+      method: "POST",
+      body: JSON.stringify({ query }),
+    }),
   skills: () => jsonFetch<{ skills: SkillSummary[] }>("/api/skills"),
   installSkill: (payload: {
     name: string;
@@ -428,6 +480,11 @@ export const api = {
     }),
   saveSettings: (payload: Record<string, unknown>) =>
     jsonFetch<{ ok: boolean }>("/api/settings", { method: "POST", body: JSON.stringify(payload) }),
+  listMemories: () => jsonFetch<{ memories: MemoryEntry[] }>("/api/memories"),
+  updateMemory: (memory: Pick<MemoryEntry, "scope" | "conversation_id"> & { content: string }) =>
+    jsonFetch<{ ok: boolean }>("/api/memories", { method: "PUT", body: JSON.stringify(memory) }),
+  deleteMemory: (memory: Pick<MemoryEntry, "scope" | "conversation_id">) =>
+    jsonFetch<{ ok: boolean }>("/api/memories", { method: "DELETE", body: JSON.stringify(memory) }),
   decideMcpApproval: (id: string, approved: boolean, allowForTask = false, confirmed = false) =>
     jsonFetch<{ ok: boolean; second_confirmation_required?: boolean }>(`/api/mcp/approvals/${encodeURIComponent(id)}`, {
       method: "POST",
@@ -504,6 +561,13 @@ export const api = {
     }),
 
   providers: () => jsonFetch<{ providers: Provider[] }>("/api/providers"),
+  chatGptAccount: () => jsonFetch<ChatGPTAccount>("/api/providers/chatgpt/status"),
+  startChatGptOAuth: () => jsonFetch<ChatGPTOAuthAttempt>("/api/providers/chatgpt/oauth", { method: "POST" }),
+  chatGptOAuthStatus: (id: string) =>
+    jsonFetch<ProviderOAuthStatus>(`/api/providers/chatgpt/oauth/${encodeURIComponent(id)}`),
+  cancelChatGptOAuth: (id: string) =>
+    jsonFetch<{ ok: boolean }>(`/api/providers/chatgpt/oauth/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  disconnectChatGpt: () => jsonFetch<{ connected: boolean }>("/api/providers/chatgpt", { method: "DELETE" }),
   startProviderOAuth: (payload: { provider_id?: string; name?: string }) =>
     jsonFetch<ProviderOAuthAttempt>("/api/providers/oauth", {
       method: "POST",
@@ -628,23 +692,37 @@ export async function postStream(
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buf = "";
+  let sawDone = false;
+  const dispatchFrame = (frame: string) => {
+    for (const line of frame.split(/\r?\n/)) {
+      if (!line.startsWith("data:")) continue;
+      const raw = line.slice(5).trim();
+      if (!raw) continue;
+      try {
+        const event = JSON.parse(raw) as StreamEvent;
+        if (event.type === "done") sawDone = true;
+        onEvent(event);
+      } catch {
+        // Ignore comments and malformed keepalive frames, but preserve the
+        // transport error below when a final reply event never arrives.
+      }
+    }
+  };
   while (true) {
     const { value, done } = await reader.read();
     if (done) break;
     buf += decoder.decode(value, { stream: true });
     let idx: number;
     while ((idx = buf.indexOf("\n\n")) >= 0) {
-      const frame = buf.slice(0, idx);
+      const frame = buf.slice(0, idx).replace(/\r$/, "");
       buf = buf.slice(idx + 2);
-      for (const line of frame.split("\n")) {
-        if (!line.startsWith("data:")) continue;
-        const raw = line.slice(5).trim();
-        if (!raw) continue;
-        try {
-          onEvent(JSON.parse(raw));
-        } catch {}
-      }
+      dispatchFrame(frame);
     }
+  }
+  buf += decoder.decode();
+  if (buf.trim()) dispatchFrame(buf);
+  if (!signal?.aborted && !sawDone) {
+    onEvent({ type: "error", message: "The response stream ended before Loom received a complete reply." });
   }
 }
 

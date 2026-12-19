@@ -48,7 +48,7 @@ docker compose up --build -d
 1. Open the server's `LOOM_PUBLIC_URL` in a browser and pass the Basic Authentication prompt.
 2. Sign in to the same Loom account used on your desktop Loom install. The server keeps its own account session in its persistent config volume.
 3. Loom automatically adds the server to **Account → Connected Loom servers** on each signed-in device. The account directory stores only the server name, URL, Loom version, and last-seen time. A heartbeat refreshes the last-seen time once a minute.
-4. Configure providers and Yarns on the server. They are separate from the local Loom install.
+4. Configure providers and Agents on the server. They are separate from the local Loom install.
 5. `GET /api/server/info` reports a stable instance ID, server name, public URL, headless status, and signed-in account ID. It is protected by the server token.
 
 The directory is not a remote-control tunnel: open a listed URL and pass that server's Basic Authentication prompt to use its web interface. Use HTTPS through a trusted reverse proxy before accessing the server over the internet. Each Loom server has its own token, providers, chat history, and account session. Loom Browser's native child webview and Browser Control skill require the desktop window and are unavailable in headless mode. General cloud backup and chat sync are not implemented.

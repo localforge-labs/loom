@@ -295,6 +295,7 @@ fn desktop_portal_lifecycle() {
             error: None,
             started_at_ms: now_ms(),
             desktop_control_enabled: true,
+            capture_bounds: None,
         });
         let (reply, _) = mpsc::sync_channel(1);
         let mut request = ControlRequest {
@@ -316,29 +317,41 @@ fn desktop_portal_lifecycle() {
             before_sequence: 1,
             reply,
         };
-        input.execute(&request, &status).unwrap();
+        let cursor_position = Mutex::new(None);
+        let mut expected_pointer = (640, 360);
+        input
+            .execute(&request, &status, &cursor_position, &mut expected_pointer)
+            .unwrap();
         request.action = ScreenControlAction::Type {
             text: "Hi₹\n".into(),
         };
-        input.execute(&request, &status).unwrap();
+        input
+            .execute(&request, &status, &cursor_position, &mut expected_pointer)
+            .unwrap();
         request.action = ScreenControlAction::Key {
             key: "a".into(),
             modifiers: vec!["ctrl".into()],
         };
-        input.execute(&request, &status).unwrap();
+        input
+            .execute(&request, &status, &cursor_position, &mut expected_pointer)
+            .unwrap();
         request.action = ScreenControlAction::Scroll {
             x: 400,
             y: 400,
             direction: "up".into(),
             amount: 3,
         };
-        input.execute(&request, &status).unwrap();
+        input
+            .execute(&request, &status, &cursor_position, &mut expected_pointer)
+            .unwrap();
         connection
             .runtime
             .block_on(close_portal_session(&connection.session))
             .unwrap();
         request.action = ScreenControlAction::Move { x: 400, y: 400 };
-        assert!(input.execute(&request, &status).is_err());
+        assert!(input
+            .execute(&request, &status, &cursor_position, &mut expected_pointer)
+            .is_err());
         assert!(state.open.lock().unwrap().is_empty());
     }
     state.grants.store(0, Ordering::SeqCst);

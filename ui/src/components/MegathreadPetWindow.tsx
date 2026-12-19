@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { LogicalSize, PhysicalPosition } from "@tauri-apps/api/dpi";
 import { listen } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import { AudioLines, LoaderCircle, MicOff, MonitorUp, MousePointer2, PencilLine, Send, X } from "lucide-react";
+import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
+import { AudioLines, LoaderCircle, MessageSquareText, Mic, MonitorUp, Send, X } from "@/components/ui/icons";
 import type { SttWorkerHost, TranscriptEventListener } from "@moonshine-ai/moonshine-wasm";
 import { api, type McpApprovalRequest, streamMegathread, type StreamEvent } from "../api";
 import AgentAvatar from "./AgentAvatar";
@@ -138,12 +139,13 @@ export default function MegathreadPetWindow() {
   const conversationIdRef = useRef<string | null>(null);
   const [appearance, setAppearance] = useState({ color: "#8869d8", avatar_style: "megathread" });
   const [visibleReply, setVisibleReply] = useState("");
+  const [composerOpen, setComposerOpen] = useState(false);
   const [draft, setDraft] = useState("");
-  const [composerOpen, setComposerOpen] = useState(true);
   const [desktopControlRequested, setDesktopControlRequested] = useState(true);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [voiceMode, setVoiceMode] = useState(false);
+  const [voiceConsentOpen, setVoiceConsentOpen] = useState(false);
   const voiceModeRef = useRef(false);
   const voiceGenerationRef = useRef(0);
   const voiceEngineRef = useRef<VoiceEngine | null>(null);
@@ -151,6 +153,7 @@ export default function MegathreadPetWindow() {
   const [voiceProgress, setVoiceProgress] = useState<number | null>(null);
   const [queuedVoiceCount, setQueuedVoiceCount] = useState(0);
   const [pendingVoiceText, setPendingVoiceText] = useState("");
+  const voiceWaveRef = useRef<HTMLSpanElement>(null);
   const voiceQueueRef = useRef<string[]>([]);
   const voicePendingRef = useRef("");
   const voiceFlushTimerRef = useRef<number | null>(null);
@@ -169,7 +172,27 @@ export default function MegathreadPetWindow() {
   const [approvalHint, setApprovalHint] = useState("");
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const consentAllowRef = useRef<HTMLButtonElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!voiceConsentOpen) return;
+    const frame = window.requestAnimationFrame(() => consentAllowRef.current?.focus());
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setVoiceConsentOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [voiceConsentOpen]);
+
+  useEffect(() => {
+    if (!composerOpen) return;
+    const frame = window.requestAnimationFrame(() => inputRef.current?.focus());
+    return () => window.cancelAnimationFrame(frame);
+  }, [composerOpen]);
 
   useEffect(() => {
     let disposed = false;
@@ -177,12 +200,8 @@ export default function MegathreadPetWindow() {
       if (disposed) return;
       conversationIdRef.current = history.conversation_id;
       setConversationId(history.conversation_id);
-      const lastReply = [...history.messages].reverse().find((message) => message.role === "assistant");
-      if (lastReply) {
-        setVisibleReply(lastReply.content);
-      }
     }).catch((reason: unknown) => {
-      if (!disposed) setError(reason instanceof Error ? reason.message : "Could not load Megathread.");
+      if (!disposed) setError(reason instanceof Error ? reason.message : "Could not load Loom Assistant.");
     });
     return () => {
       disposed = true;
@@ -220,10 +239,12 @@ export default function MegathreadPetWindow() {
   useEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | undefined;
+    let unlistenDesktopControl: (() => void) | undefined;
     void api.ensureMegathreadAgent().then(({ agent }) => {
       if (!disposed) {
         setAppearance({ color: agent.color, avatar_style: agent.avatar_style });
         setMegathreadSupportsImages(agent.supports_images === true);
+        setDesktopControlRequested(agent.megathread_desktop_control_enabled !== false);
       }
     }).catch(() => {});
     void listen<{ color: string; avatar_style: string }>("loom-megathread-appearance", (event) => {
@@ -232,15 +253,18 @@ export default function MegathreadPetWindow() {
       if (disposed) stop();
       else unlisten = stop;
     }).catch(() => {});
+    void listen<{ enabled: boolean }>("loom-megathread-desktop-control", (event) => {
+      setDesktopControlRequested(event.payload.enabled);
+    }).then((stop) => {
+      if (disposed) stop();
+      else unlistenDesktopControl = stop;
+    }).catch(() => {});
     return () => {
       disposed = true;
       unlisten?.();
+      unlistenDesktopControl?.();
     };
   }, []);
-
-  useEffect(() => {
-    if (composerOpen) inputRef.current?.focus();
-  }, [composerOpen]);
 
   useEffect(() => {
     const stopDragging = () => setDragging(false);
@@ -254,7 +278,42 @@ export default function MegathreadPetWindow() {
     };
   }, []);
 
-  const visibleMessage = visibleReply || notice;
+  const responseText = error || visibleReply;
+  const responsePanelVisible = Boolean(responseText);
+
+  const captureBounds = screenSession.session?.capture_bounds;
+  const captureBoundsKey = captureBounds
+    ? `${captureBounds.x},${captureBounds.y},${captureBounds.width},${captureBounds.height}`
+    : "current-monitor";
+
+  useEffect(() => {
+    let cancelled = false;
+    const placeIsland = async () => {
+      const appWindow = getCurrentWindow();
+      const monitor = await currentMonitor().catch(() => null);
+      if (cancelled) return;
+      const scale = await appWindow.scaleFactor().catch(() => 1);
+      const [captureX, captureY, captureWidth, captureHeight] = captureBoundsKey.split(",");
+      const bounds = captureBoundsKey !== "current-monitor"
+        ? { x: Number(captureX), y: Number(captureY), width: Number(captureWidth), height: Number(captureHeight) }
+        : monitor
+          ? { x: monitor.position.x, y: monitor.position.y, width: monitor.size.width, height: monitor.size.height }
+          : null;
+      const logicalWidth = Math.max(520, Math.min(880, bounds ? bounds.width / scale - 28 : 880));
+      const responseLines = Math.min(7, Math.max(1, Math.ceil(responseText.length / Math.max(48, Math.floor(logicalWidth * 0.15)))));
+      const responseHeight = responsePanelVisible ? 24 + responseLines * 19 : 0;
+      const logicalHeight = (voiceConsentOpen ? 218 : 108) + (approval ? 270 : 0) + (composerOpen ? 61 : 0) + (responsePanelVisible ? responseHeight + 7 : 0);
+      await appWindow.setSize(new LogicalSize(logicalWidth, logicalHeight)).catch(() => {});
+      if (cancelled || !bounds) return;
+      const islandWidth = logicalWidth * scale;
+      const margin = 14 * scale;
+      const x = Math.round(bounds.x + Math.max(margin, (bounds.width - islandWidth) / 2));
+      const y = Math.round(bounds.y + 12 * scale);
+      await appWindow.setPosition(new PhysicalPosition(x, y)).catch(() => {});
+    };
+    void placeIsland();
+    return () => { cancelled = true; };
+  }, [captureBoundsKey, voiceConsentOpen, approval?.approval_id, composerOpen, responsePanelVisible, responseText]);
 
   const startPetDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
     if (event.button !== 0) return;
@@ -262,9 +321,14 @@ export default function MegathreadPetWindow() {
     void getCurrentWindow().startDragging().catch(() => setDragging(false));
   };
 
-  const hide = async () => {
-    await screenSession.stop();
-    await invoke("set_megathread_pet_visible", { visible: false }).catch(() => {});
+  const hide = () => {
+    // Close the native window synchronously from the user's point of view;
+    // portal shutdown can take several seconds on some desktops.
+    void getCurrentWindow().hide().catch(() => {});
+    void invoke("set_megathread_pet_visible", { visible: false }).catch((reason: unknown) => {
+      setError(reason instanceof Error ? reason.message : "Could not close Loom Assistant.");
+    });
+    void screenSession.stop();
   };
 
   const stopVoiceMode = useCallback(() => {
@@ -313,7 +377,6 @@ export default function MegathreadPetWindow() {
       setPendingVoiceText("");
       if (beforeStopPhrase) queueVoicePhrase(beforeStopPhrase);
       stopVoiceMode();
-      setNotice("Voice mode stopped after “stop Megathread.”");
       return;
     }
 
@@ -325,19 +388,17 @@ export default function MegathreadPetWindow() {
       voicePendingRef.current = "";
       setPendingVoiceText("");
       if (voiceModeRef.current) queueVoicePhrase(phrase);
-    }, waitingForStopPhrase ? 2500 : 850);
+    }, waitingForStopPhrase ? 2500 : 1100);
   }, [queueVoicePhrase, stopVoiceMode]);
   processVoiceLineRef.current = processVoiceLine;
 
   const startVoiceMode = async () => {
     if (!navigator.mediaDevices?.getUserMedia) {
       setError("This webview cannot access a microphone. You can keep typing here.");
-      setComposerOpen(true);
       return;
     }
     setError("");
     setNotice("");
-    setComposerOpen(true);
     voicePendingRef.current = "";
     setPendingVoiceText("");
     setVoiceStatus("Loading the local English speech model");
@@ -348,7 +409,11 @@ export default function MegathreadPetWindow() {
     voiceModeRef.current = true;
     setVoiceMode(true);
     let engine: VoiceEngine | null = null;
+    let startupStage = "checking local speech support";
     try {
+      if (!window.crossOriginIsolated) {
+        throw new Error("This webview has not enabled the isolation required for local speech recognition. The Loom Assistant page needs its COOP/COEP headers, and Linux WebKitGTK needs SharedArrayBuffer enabled. Fully quit and reopen Loom after updating.");
+      }
       const { ModelArch, SttWorkerHost, sttWorkerSupported } = await import("@moonshine-ai/moonshine-wasm");
       if (!sttWorkerSupported()) throw new Error("This webview does not support local voice processing.");
 
@@ -365,17 +430,22 @@ export default function MegathreadPetWindow() {
           setVoiceStatus(progress === null ? "Downloading the local speech model" : `Downloading local speech model · ${progress}%`);
         }
       };
+      startupStage = "loading the English speech model";
       await host.loadTranscriber({
         transcriberId: streamId,
-        modelArch: ModelArch.TinyStreaming,
+        modelArch: ModelArch.MediumStreaming,
         source: { kind: "catalog", language: "en" },
       });
+      lastVoiceProgressRef.current = 100;
+      setVoiceProgress(null);
+      setVoiceStatus("Preparing local recognition");
       if (!isCurrent()) {
         if (voiceEngineRef.current === engine) voiceEngineRef.current = null;
         await disposeVoiceEngine(engine);
         return;
       }
 
+      startupStage = "preparing the transcription stream";
       await host.createStream(streamId, streamId, { updateInterval: 0.5, priority: 0 });
       engine.streamCreated = true;
       const transcriptListener: TranscriptEventListener = {
@@ -395,6 +465,7 @@ export default function MegathreadPetWindow() {
         },
       };
       host.setListener(streamId, transcriptListener);
+      startupStage = "starting the local speech engine";
       await host.start(streamId);
       engine.streamStarted = true;
       if (!isCurrent()) {
@@ -404,14 +475,16 @@ export default function MegathreadPetWindow() {
       }
 
       setVoiceStatus("Waiting for microphone permission");
+      startupStage = "opening the microphone";
       const mediaStream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        audio: { channelCount: { ideal: 1 }, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
       if (!isCurrent()) {
         mediaStream.getTracks().forEach((track) => track.stop());
         return;
       }
       engine.mediaStream = mediaStream;
+      startupStage = "initializing audio capture";
       const audioContext = new AudioContext({ latencyHint: "interactive" });
       engine.audioContext = audioContext;
       if (audioContext.state === "suspended") await audioContext.resume();
@@ -423,6 +496,7 @@ export default function MegathreadPetWindow() {
       engine.muteNode = muteNode;
 
       if (audioContext.audioWorklet) {
+        startupStage = "starting the audio capture worker";
         const workletUrl = URL.createObjectURL(new Blob([VOICE_CAPTURE_WORKLET], { type: "application/javascript" }));
         try {
           await audioContext.audioWorklet.addModule(workletUrl);
@@ -437,17 +511,35 @@ export default function MegathreadPetWindow() {
         });
         engine.captureNode = captureNode;
         captureNode.port.onmessage = (event: MessageEvent<Float32Array>) => {
-          if (isCurrent() && event.data.length) host.addAudio(streamId, event.data, 16000);
+          if (isCurrent() && event.data.length) {
+            let energy = 0;
+            for (let index = 0; index < event.data.length; index += 1) energy += event.data[index] * event.data[index];
+            const level = Math.min(1, Math.sqrt(energy / event.data.length) * 5.5);
+            voiceWaveRef.current?.querySelectorAll("i").forEach((bar, index) => {
+              const envelope = 0.35 + 0.65 * Math.abs(Math.sin((index + 1) * 1.47));
+              (bar as HTMLElement).style.height = `${3 + level * 21 * envelope}px`;
+            });
+            host.addAudio(streamId, event.data, 16000);
+          }
         };
         sourceNode.connect(captureNode);
         captureNode.connect(muteNode);
       } else {
+        startupStage = "starting audio capture";
         const resample = makeFallbackResampler(audioContext.sampleRate);
         const scriptNode = audioContext.createScriptProcessor(4096, 1, 1);
         engine.scriptNode = scriptNode;
         scriptNode.onaudioprocess = (event) => {
           if (!isCurrent()) return;
-          const audio = resample(event.inputBuffer.getChannelData(0));
+          const input = event.inputBuffer.getChannelData(0);
+          let energy = 0;
+          for (let index = 0; index < input.length; index += 1) energy += input[index] * input[index];
+          const level = Math.min(1, Math.sqrt(energy / input.length) * 5.5);
+          voiceWaveRef.current?.querySelectorAll("i").forEach((bar, index) => {
+            const envelope = 0.35 + 0.65 * Math.abs(Math.sin((index + 1) * 1.47));
+            (bar as HTMLElement).style.height = `${3 + level * 21 * envelope}px`;
+          });
+          const audio = resample(input);
           if (audio.length) host.addAudio(streamId, audio, 16000);
         };
         sourceNode.connect(scriptNode);
@@ -462,23 +554,26 @@ export default function MegathreadPetWindow() {
       }
       if (!isCurrent()) return;
       stopVoiceMode();
-      const message = reason instanceof Error ? reason.message : "Could not start local voice recognition.";
+      const cause = reason instanceof Error
+        ? `${reason.name}${"code" in reason && typeof reason.code === "number" ? ` (code ${reason.code})` : ""}: ${reason.message}`
+        : typeof reason === "string" ? reason : "Could not start local voice recognition.";
+      const message = `Local voice recognition could not start while ${startupStage}: ${cause}`;
       setError(message.includes("NotAllowedError") || message.toLowerCase().includes("permission")
-        ? "Microphone access was denied. Allow Loom to use the microphone, then try again."
-        : `Local voice recognition could not start: ${message}`);
+        ? "Loom’s microphone request was blocked. This Linux install asks inside Loom, not through a per-app GNOME setting. Check the system microphone privacy switch and input device, then try again."
+        : message);
     }
   };
 
   const toggleVoiceInput = () => {
     if (!voiceModeRef.current) {
-      void startVoiceMode();
+      setVoiceConsentOpen(true);
       return;
     }
+    setVoiceConsentOpen(false);
     const pending = voicePendingRef.current.trim() || pendingVoiceText.trim();
     if (pending) queueVoicePhrase(pending);
     setPendingVoiceText("");
     stopVoiceMode();
-    setNotice("Voice mode stopped.");
   };
 
   const answerApproval = async (approved: boolean, allowForTask = false, confirmed = false) => {
@@ -492,7 +587,7 @@ export default function MegathreadPetWindow() {
         setApproval((current) => current?.approval_id === currentApproval.approval_id
           ? { ...current, first_approval_received: true }
           : current);
-        setApprovalHint("First approval recorded. Confirm the same action to let Megathread proceed.");
+        setApprovalHint("First approval recorded. Confirm the same action to let Loom Assistant proceed.");
       } else {
         setApproval((current) => current?.approval_id === currentApproval.approval_id ? null : current);
         setApprovalHint(approved ? "Approved." : "Declined.");
@@ -515,7 +610,7 @@ export default function MegathreadPetWindow() {
     setApproval(null);
     setApprovalHint("");
     setVisibleReply("");
-    setNotice(fromVoice ? "Voice request sent." : "");
+    setNotice("");
     const controller = new AbortController();
     abortRef.current = controller;
     let responseText = "";
@@ -540,12 +635,12 @@ export default function MegathreadPetWindow() {
           setNotice(messageFromEvent(streamEvent) || "A connected tool is unavailable.");
           break;
         case "browser_handoff_required":
-          setNotice("Megathread needs you to finish a browser step in Loom.");
+          setNotice("Loom Assistant needs you to finish a browser step in Loom.");
           break;
         case "error":
           hadError = true;
           setApproval(null);
-          setError(messageFromEvent(streamEvent) || "Megathread could not finish that request.");
+          setError(messageFromEvent(streamEvent) || "Loom Assistant could not finish that request.");
           break;
         case "done": {
           completed = true;
@@ -569,10 +664,10 @@ export default function MegathreadPetWindow() {
     try {
       await streamMegathread({ conversation_id: conversationIdRef.current, content: trimmedContent, screen_session_id: screenSessionId }, onEvent, controller.signal);
       if (!completed && !controller.signal.aborted && !hadError) {
-        setError("Megathread’s reply stopped before it finished.");
+        setError("Loom Assistant’s reply stopped before it finished.");
       }
     } catch (reason: unknown) {
-      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Megathread could not finish that request.");
+      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Loom Assistant could not finish that request.");
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
       busyRef.current = false;
@@ -589,7 +684,15 @@ export default function MegathreadPetWindow() {
     const content = draft.trim();
     if (!content || busyRef.current || voiceQueueRef.current.length > 0) return;
     setDraft("");
+    setComposerOpen(false);
     void sendTextRef.current(content);
+  };
+
+  const dismissResponse = () => {
+    setVisibleReply("");
+    setNotice("");
+    setError("");
+    setApprovalHint("");
   };
 
   return (
@@ -599,135 +702,120 @@ export default function MegathreadPetWindow() {
       onPointerUp={() => setDragging(false)}
       onPointerCancel={() => setDragging(false)}
     >
-      <button type="button" className="megathread-pet-close" onClick={() => void hide()} aria-label="Hide Megathread pet" title="Hide pet">
-        <X aria-hidden="true" />
-      </button>
-
-      <section className="megathread-pet-stage" aria-label="Megathread pet">
-        <div className={`megathread-pet-orbit${busy || screenSession.busy ? " megathread-pet-orbit--active" : ""}`}>
-          <button type="button" className="megathread-pet-face" onPointerDown={startPetDrag} onClick={() => setComposerOpen(true)} aria-label="Drag or message Megathread" title="Drag to move, click to message">
-            <AgentAvatar name="Megathread" color={appearance.color} avatarStyle={appearance.avatar_style} size={78} />
-          </button>
+      {voiceConsentOpen && (
+        <div className="megathread-pet-consent-backdrop">
+          <section className="megathread-pet-consent" role="dialog" aria-modal="true" aria-labelledby="megathread-voice-consent-title" aria-describedby="megathread-voice-consent-copy">
+            <div className="megathread-pet-consent-icon"><AudioLines aria-hidden="true" /></div>
+            <div className="megathread-pet-consent-copy">
+              <h2 id="megathread-voice-consent-title">Use your microphone?</h2>
+              <p id="megathread-voice-consent-copy">Speech is transcribed on this device. Audio stays here; only recognized text is used in chat.</p>
+            </div>
+            <div className="megathread-pet-consent-actions">
+              <button type="button" className="megathread-pet-consent-cancel" onClick={() => setVoiceConsentOpen(false)}>Decline</button>
+              <button ref={consentAllowRef} type="button" className="megathread-pet-consent-allow" onClick={() => { setVoiceConsentOpen(false); void startVoiceMode(); }}>Allow</button>
+            </div>
+          </section>
         </div>
-        {(busy || screenSession.busy) && (
-          <div className="megathread-pet-working" role="status" aria-live="polite">
-            <LoaderCircle className="megathread-pet-working-spinner" aria-hidden="true" />
-            <span>{screenSession.busy ? "Starting screen…" : approval ? "Waiting for approval…" : "Working…"}</span>
-          </div>
-        )}
-        {!busy && !screenSession.busy && (error || visibleMessage) && (
-          <div className={`megathread-pet-message${error ? " megathread-pet-message--error" : ""}`} role="status" aria-live="polite">
-            <span>{error || visibleMessage}</span>
-          </div>
-        )}
-      </section>
+      )}
 
-      <div className="megathread-pet-controls" role="group" aria-label="Megathread controls">
-        <button type="button" className="megathread-pet-control" onClick={() => setComposerOpen((open) => !open)} aria-label="Text Megathread" aria-expanded={composerOpen} title="Text Megathread">
-          <PencilLine aria-hidden="true" />
-          <span>Text</span>
+      <section className={`megathread-island${busy || screenSession.busy ? " megathread-island--busy" : ""}${voiceMode ? " megathread-island--listening" : ""}`} aria-label="Loom Assistant controls">
+        <button type="button" className="megathread-island-avatar" onPointerDown={startPetDrag} aria-label="Drag Loom Assistant window" title="Drag to move">
+          <AgentAvatar name="Loom Assistant" color={appearance.color} avatarStyle={appearance.avatar_style} size={42} />
         </button>
-        <span className="megathread-pet-divider" aria-hidden="true" />
+
+        <div className="megathread-island-center">
+          {(busy || screenSession.busy) && (
+            <span className="megathread-island-status" role="status" aria-live="polite">
+              <LoaderCircle className="megathread-pet-working-spinner" aria-hidden="true" />
+              <span className="sr-only">{screenSession.busy ? "Starting screen session" : approval ? "Waiting for approval" : "Loom Assistant is working"}</span>
+            </span>
+          )}
+          {voiceMode && voiceProgress !== null && voiceProgress < 100 && (
+            <progress className="megathread-island-progress" max={100} value={voiceProgress} aria-label="Speech model download progress" />
+          )}
+          <div className="megathread-island-live" aria-live="polite">
+            {voiceMode && (
+              <span ref={voiceWaveRef} className="megathread-island-wave" role="img" aria-label={voiceStatus || "Listening locally"}>
+                {Array.from({ length: 9 }, (_, index) => <i key={index} style={{ "--wave-index": index } as CSSProperties} />)}
+              </span>
+            )}
+            <span className={`megathread-island-transcript${pendingVoiceText ? " megathread-island-transcript--heard" : ""}`} title={pendingVoiceText || undefined}>
+              {voiceMode
+                ? pendingVoiceText || "Ready when you are ready"
+                : busy
+                  ? ""
+                  : "Ready when you are ready"}
+            </span>
+          </div>
+        </div>
+
+        <div className="megathread-island-controls">
         <button
           type="button"
-          className={`megathread-pet-control${screenSession.running ? " megathread-pet-control--active" : ""}`}
+          className={`megathread-island-button${screenSession.running ? " megathread-island-button--active" : ""}`}
           onClick={() => void (screenSession.running ? screenSession.stop() : screenSession.start(conversationId, desktopControlRequested))}
           disabled={busy || screenSession.busy || screenSession.session?.state === "stopping" || (!screenSession.running && (screenSession.capabilities?.supported !== true || !megathreadSupportsImages))}
           aria-label={screenSession.running ? "Stop screen session" : "Start screen session"}
           aria-pressed={screenSession.running}
-          title={screenSession.running ? "Stop live screen capture and control. GNOME may reuse your input consent until Loom closes." : "Choose a screen or window. Pointer and keyboard control are on by default; uncheck below for read-only sharing."}
+          title={screenSession.running ? "Stop screen sharing" : "Share a screen or window"}
         >
           {screenSession.busy ? <LoaderCircle className="megathread-pet-spinner" aria-hidden="true" /> : <MonitorUp aria-hidden="true" />}
-          <span>{screenSession.session?.state === "stopping" ? "Stopping…" : screenSession.busy ? "Starting…" : screenSession.running ? "Stop screen" : "Screen"}</span>
         </button>
-        <span className="megathread-pet-divider" aria-hidden="true" />
-        <button type="button" className={`megathread-pet-control${voiceMode ? " megathread-pet-control--active" : ""}`} onClick={toggleVoiceInput} aria-label={voiceMode ? "Stop voice mode" : "Start continuous voice mode; recognized speech is sent automatically"} aria-pressed={voiceMode} title={voiceMode ? "Listening continuously. Phrases are sent after a short pause. Say ‘stop Megathread’ or press Stop." : "Turn on hands-free local voice. The first use downloads the small English speech model."}>
-          {voiceMode ? <MicOff aria-hidden="true" /> : <AudioLines aria-hidden="true" />}
-          <span>{voiceMode ? voiceStatus.startsWith("Listening") ? "Listening" : "Starting…" : "Voice"}</span>
+        <button type="button" className={`megathread-island-button megathread-island-voice-button${voiceMode ? " megathread-island-button--active" : ""}`} onClick={toggleVoiceInput} aria-label={voiceMode ? "Stop voice mode" : "Start voice mode"} aria-pressed={voiceMode} title={voiceMode ? voiceStatus || "Stop local voice recognition" : "Start local voice recognition"}>
+          {voiceMode ? <Mic aria-hidden="true" /> : <AudioLines aria-hidden="true" />}
         </button>
-      </div>
-
-      {voiceMode && (
-        <div className="megathread-pet-voice-status" role="status" aria-live="polite">
-          <span>{voiceStatus || "Preparing local voice recognition"}</span>
-          {voiceProgress !== null && voiceProgress < 100 && <progress max={100} value={voiceProgress} aria-label="Local speech model download progress" />}
-          <span>
-            {pendingVoiceText ? `Sending after a pause: “${pendingVoiceText}”` : "Say “stop Megathread” to stop"}
-            {queuedVoiceCount > 0 ? ` · ${queuedVoiceCount} queued` : ""}
-          </span>
-          <span className="megathread-pet-voice-privacy">Audio is transcribed locally and is not sent to your model provider. Megathread receives only the recognized text.</span>
+        <button
+          type="button"
+          className={`megathread-island-button${composerOpen ? " megathread-island-button--active" : ""}`}
+          onClick={() => setComposerOpen((open) => !open)}
+          aria-label={composerOpen ? "Close text composer" : "Open text composer"}
+          aria-expanded={composerOpen}
+          aria-controls={composerOpen ? "megathread-island-composer" : undefined}
+          title={composerOpen ? "Close text input" : "Open text input"}
+        >
+          <MessageSquareText aria-hidden="true" />
+        </button>
+        <button type="button" className="megathread-island-button" onPointerDown={(event) => event.stopPropagation()} onClick={() => hide()} aria-label="Close Loom Assistant" title="Close Loom Assistant">
+          <X aria-hidden="true" />
+        </button>
         </div>
-      )}
-
-      {screenSession.capabilities?.desktop_control && !screenSession.running && (
-        <label className="megathread-pet-control-grant">
-          <input
-            type="checkbox"
-            checked={desktopControlRequested}
-            onChange={(event) => setDesktopControlRequested(event.target.checked)}
-            disabled={busy || screenSession.busy}
-          />
-          <MousePointer2 aria-hidden="true" />
-          <span>Allow Megathread to click and type</span>
-          <small>on by default for this session; sensitive actions ask first</small>
-        </label>
-      )}
-
-      {(screenSession.running || screenSession.error || (!megathreadSupportsImages && screenSession.capabilities?.supported)) && (
-        <div className="megathread-pet-screen-note">
-          {screenSession.frame && <img src={screenSession.frame.data_url} alt="Latest local screen frame" />}
-          <span>
-            {screenSession.session?.state === "stopping"
-              ? "Stopping screen capture…"
-              : screenSession.error
-              ? screenSession.error
-              : screenSession.session?.error
-              ? screenSession.session.error
-              : !megathreadSupportsImages
-                ? "Enable image input for Megathread’s configured model in Integrations before sharing."
-                : screenSession.session?.state === "starting"
-                  ? screenSession.frame
-                    ? "Screen frame received. Desktop control becomes available once the operating system grants input."
-                    : screenSession.capabilities?.system_picker
-                      ? desktopControlRequested
-                        ? "Choose a screen. GNOME may ask for input consent the first time; it can reuse that grant while Loom stays open."
-                        : "Choose a screen or window in GNOME's prompt. Text can be sent while the first frame loads."
-                      : desktopControlRequested
-                        ? screenSession.capabilities?.platform === "macos"
-                          ? "Allow Screen Recording and Accessibility for Loom in System Settings."
-                          : "Approve screen capture and desktop input permission."
-                        : "Approve the operating system's screen-capture permission. Text can be sent while the first frame loads."
-                  : screenSession.frame
-                  ? screenSession.session?.desktop_control_enabled
-                    ? screenSession.capabilities?.system_picker
-                      ? "Desktop control is active using your normal cursor. GNOME may remember input consent until Loom closes. Navigation and editing are allowed; sensitive actions ask first."
-                      : "Desktop control is active using your normal cursor. Navigation and editing are allowed; sensitive actions ask first."
-                    : "Read-only screen sharing is active. Stop and restart with ‘Allow Megathread to click and type’ for desktop control. Voice phrases are sent automatically after a short pause."
-                    : "Screen sharing is starting. You can send text now; messages sent before the first frame will not include a screen image."}
-          </span>
-          {screenSession.running && (
-            <button type="button" onClick={() => void screenSession.stop()} disabled={screenSession.busy} aria-label="Stop screen session" title="Stop screen session">
-              <X aria-hidden="true" />
-            </button>
-          )}
-        </div>
-      )}
+      </section>
 
       {composerOpen && (
-        <form className="megathread-pet-composer" onSubmit={(event) => void sendMessage(event)}>
+        <form id="megathread-island-composer" className="megathread-composer-island" onSubmit={(event) => void sendMessage(event)}>
           <input
             ref={inputRef}
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
-            placeholder={voiceMode ? "Voice mode is listening…" : "Message Megathread…"}
-            aria-label="Message Megathread"
+            onKeyDown={(event) => { if (event.key === "Escape") setComposerOpen(false); }}
+            placeholder="Message Loom Assistant…"
+            aria-label="Message Loom Assistant"
             disabled={busy || queuedVoiceCount > 0}
             maxLength={16000}
           />
-          <button type="submit" disabled={!draft.trim() || busy || queuedVoiceCount > 0} aria-label="Send message to Megathread" title="Send">
+          <button type="submit" disabled={!draft.trim() || busy || queuedVoiceCount > 0} aria-label="Send message to Loom Assistant" title="Send">
             <Send aria-hidden="true" />
           </button>
         </form>
+      )}
+
+      {responsePanelVisible && (
+        <aside className={`megathread-response${error ? " megathread-response--error" : ""}`} role="status" aria-live="polite">
+          <p>{responseText}</p>
+          <button type="button" onClick={dismissResponse} aria-label="Dismiss Loom Assistant response" title="Dismiss">
+            <X aria-hidden="true" />
+          </button>
+        </aside>
+      )}
+
+      <span className="sr-only" role="status" aria-live="polite">
+        {voiceMode ? `${voiceStatus}${pendingVoiceText ? `, pending ${pendingVoiceText}` : ""}${queuedVoiceCount ? `, ${queuedVoiceCount} queued` : ""}` : ""}
+      </span>
+
+      {(screenSession.error || screenSession.session?.error) && (
+        <div className="megathread-island-feedback" role="status" aria-live="polite">
+          {screenSession.error || screenSession.session?.error}
+        </div>
       )}
 
       {approval && (
@@ -764,7 +852,6 @@ export default function MegathreadPetWindow() {
           </div>
         </aside>
       )}
-      {approvalHint && !approval && <span className="megathread-pet-hint" role="status">{approvalHint}</span>}
     </main>
   );
 }

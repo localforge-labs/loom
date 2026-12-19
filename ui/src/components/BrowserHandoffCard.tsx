@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, ExternalLink, Loader2, RefreshCw, ShieldAlert } from "lucide-react";
+import { Check, ExternalLink, Loader2, RefreshCw, ShieldAlert } from "@/components/ui/icons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -97,7 +97,7 @@ export default function BrowserHandoffCard({
                 value={note}
                 onChange={(event) => setNote(event.target.value.slice(0, 1500))}
                 maxLength={1500}
-                placeholder="Tell the Yarn what you finished or what it should do next."
+                placeholder="Tell the Agent what you finished or what it should do next."
                 rows={2}
                 disabled={busy}
                 className="resize-y bg-background text-sm font-normal"
@@ -122,11 +122,11 @@ export default function BrowserHandoffCard({
           </>
         ) : (
           <p className="text-xs text-muted-foreground">
-            {handoff.action === "done" ? "The Yarn will continue with the remaining step." :
-              handoff.action === "completed" ? "The Yarn will treat the task as complete." :
-                handoff.action === "skip" ? "The Yarn will continue without this step." :
-                  handoff.action === "deny" ? "The Yarn will stop this step and will not retry it." :
-                    "This handoff expired. Ask the Yarn again if you still need help."}
+            {handoff.action === "done" ? "The Agent will continue with the remaining step." :
+              handoff.action === "completed" ? "The Agent will treat the task as complete." :
+                handoff.action === "skip" ? "The Agent will continue without this step." :
+                  handoff.action === "deny" ? "The Agent will stop this step and will not retry it." :
+                    "This handoff expired. Ask the Agent again if you still need help."}
             {handoff.note?.trim() && <span className="mt-1 block">Your note: {handoff.note}</span>}
           </p>
         )}

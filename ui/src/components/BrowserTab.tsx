@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, ArrowRight, ExternalLink, Globe2, Laptop, Loader2, RotateCw, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ExternalLink, Globe2, Laptop, Loader2, RotateCw, X } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { BrowserTabState } from "../api";
@@ -99,7 +99,7 @@ export default function BrowserTab({
   };
 
   return (
-    <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-background">
+    <main className="loom-page-transition relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-background">
       <div className="flex min-h-12 shrink-0 items-center gap-1.5 border-b border-border px-2">
         <Button variant="ghost" size="icon-sm" disabled={!state.open} onClick={() => void run(() => onHistory("back"))} title="Back" aria-label="Back">
           <ArrowLeft />

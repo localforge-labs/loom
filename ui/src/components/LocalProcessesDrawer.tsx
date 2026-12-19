@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Circle, CircleCheck, CircleX, Globe2, Loader2, Play, RotateCw, Send, Square, Terminal, X } from "lucide-react";
+import { FitAddon } from "@xterm/addon-fit";
+import { Terminal as XTermTerminal } from "@xterm/xterm";
+import "@xterm/xterm/css/xterm.css";
+import { Circle, CircleCheck, CircleX, Code2, Globe2, Loader2, Play, RotateCw, Send, Square, Terminal, X } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -86,6 +89,11 @@ export default function LocalProcessesDrawer({
   const [stoppingId, setStoppingId] = useState("");
   const [error, setError] = useState("");
   const outputRef = useRef<HTMLPreElement>(null);
+  const terminalMountRef = useRef<HTMLDivElement>(null);
+  const terminalRef = useRef<XTermTerminal | null>(null);
+  const fitAddonRef = useRef<FitAddon | null>(null);
+  const terminalSocketRef = useRef<WebSocket | null>(null);
+  const [rightMode, setRightMode] = useState<"terminal" | "process">("terminal");
 
   const refreshProcesses = useCallback(async () => {
     try {
@@ -151,9 +159,96 @@ export default function LocalProcessesDrawer({
   }, [output]);
 
   useEffect(() => {
+    if (!open || !terminalMountRef.current) return;
+    const terminal = new XTermTerminal({
+      cursorBlink: true,
+      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+      fontSize: 13,
+      lineHeight: 1.25,
+      scrollback: 5_000,
+      theme: {
+        background: "#09090b",
+        foreground: "#e4e4e7",
+        cursor: "#f0abfc",
+        selectionBackground: "#86198f80",
+        black: "#18181b",
+        red: "#f87171",
+        green: "#4ade80",
+        yellow: "#facc15",
+        blue: "#60a5fa",
+        magenta: "#e879f9",
+        cyan: "#22d3ee",
+        white: "#e4e4e7",
+        brightBlack: "#71717a",
+        brightRed: "#fca5a5",
+        brightGreen: "#86efac",
+        brightYellow: "#fde047",
+        brightBlue: "#93c5fd",
+        brightMagenta: "#f0abfc",
+        brightCyan: "#67e8f9",
+        brightWhite: "#fafafa",
+      },
+    });
+    const fit = new FitAddon();
+    terminal.loadAddon(fit);
+    terminal.open(terminalMountRef.current);
+    terminalRef.current = terminal;
+    fitAddonRef.current = fit;
+
+    const url = new URL("/api/local-access/terminal", window.location.href);
+    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+    if (workspace?.trim()) url.searchParams.set("cwd", workspace.trim());
+    const socket = new WebSocket(url);
+    socket.binaryType = "arraybuffer";
+    terminalSocketRef.current = socket;
+    socket.onopen = () => {
+      fit.fit();
+      terminal.focus();
+      terminal.write("\x1b[90mLoom Terminal · interactive shell\x1b[0m\r\n");
+    };
+    socket.onmessage = (event) => {
+      if (event.data instanceof ArrayBuffer) terminal.write(new Uint8Array(event.data));
+      else if (typeof event.data === "string") terminal.write(event.data);
+    };
+    socket.onerror = () => terminal.write("\r\n\x1b[31mThe terminal connection failed. Close and reopen Loom Terminal.\x1b[0m\r\n");
+    socket.onclose = () => terminal.write("\r\n\x1b[90mTerminal session closed.\x1b[0m\r\n");
+    const dataSubscription = terminal.onData((data) => {
+      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "input", data }));
+    });
+    const resizeSubscription = terminal.onResize(({ cols, rows }) => {
+      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "resize", cols, rows }));
+    });
+    const resizeObserver = new ResizeObserver(() => {
+      if (terminalMountRef.current?.clientWidth && terminalMountRef.current.clientHeight) fit.fit();
+    });
+    resizeObserver.observe(terminalMountRef.current);
+    const handleWindowResize = () => fit.fit();
+    window.addEventListener("resize", handleWindowResize);
+    requestAnimationFrame(handleWindowResize);
+
+    return () => {
+      resizeObserver.disconnect();
+      window.removeEventListener("resize", handleWindowResize);
+      dataSubscription.dispose();
+      resizeSubscription.dispose();
+      socket.close(1000, "Terminal closed");
+      terminal.dispose();
+      terminalRef.current = null;
+      fitAddonRef.current = null;
+      terminalSocketRef.current = null;
+    };
+  }, [open, workspace]);
+
+  useEffect(() => {
+    if (rightMode !== "terminal") return;
+    const frame = requestAnimationFrame(() => fitAddonRef.current?.fit());
+    return () => cancelAnimationFrame(frame);
+  }, [rightMode]);
+
+  useEffect(() => {
     if (!open) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && !terminalMountRef.current?.contains(event.target as Node)) onClose();
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
@@ -236,7 +331,7 @@ export default function LocalProcessesDrawer({
 
   return (
     <div
-      className="loom-dialog-backdrop fixed inset-0 z-[80] flex justify-end bg-black/30 p-3 backdrop-blur-[2px]"
+      className="loom-dialog-backdrop fixed inset-0 z-[80] flex bg-background"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -245,7 +340,7 @@ export default function LocalProcessesDrawer({
         role="dialog"
         aria-modal="true"
         aria-labelledby="terminal-title"
-        className="loom-drawer-panel flex h-full max-h-[920px] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-border bg-background shadow-2xl ring-1 ring-foreground/10"
+        className="flex h-full w-full flex-col overflow-hidden bg-background"
       >
         <header className="flex shrink-0 items-center gap-3 border-b border-border bg-card/80 px-4 py-3">
           <div className="grid size-9 shrink-0 place-items-center rounded-lg border border-primary/20 bg-primary/10 text-primary">
@@ -254,7 +349,7 @@ export default function LocalProcessesDrawer({
           <div className="min-w-0 flex-1">
             <h2 id="terminal-title" className="text-sm font-semibold">Terminal</h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              {runningCount ? `${runningCount} running · ` : ""}Managed host commands and dev servers
+              {runningCount ? `${runningCount} running · ` : ""}Interactive shell and managed processes
             </p>
           </div>
           <Button variant="ghost" size="icon-sm" onClick={() => void refreshProcesses()} title="Refresh processes" aria-label="Refresh processes">
@@ -267,55 +362,25 @@ export default function LocalProcessesDrawer({
 
         {error && <div role="alert" className="shrink-0 border-b border-destructive/30 bg-destructive/5 px-4 py-2 text-xs text-destructive">{error}</div>}
 
-        <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[minmax(12rem,0.34fr)_minmax(0,0.66fr)]">
+        <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[17rem_minmax(0,1fr)]">
           <aside className="flex min-h-0 flex-col border-b border-border bg-muted/20 md:border-b-0 md:border-r">
-            <div className="flex items-center gap-2 border-b border-border px-3 py-2.5">
+            <div className="flex items-center gap-2 border-b border-border px-3 py-3">
               <span className="flex-1 text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">Processes</span>
               <span className="rounded-full border border-border bg-background px-2 py-0.5 text-[10px] tabular-nums text-muted-foreground">{processes.length}</span>
             </div>
-            <div className="min-h-24 flex-1 space-y-1 overflow-y-auto p-2">
-              {processes.map((process) => (
-                <button
-                  key={process.id}
-                  type="button"
-                  onClick={() => setSelectedId(process.id)}
-                  aria-pressed={selectedId === process.id}
-                  className={`w-full rounded-lg border px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selectedId === process.id ? "border-primary/30 bg-primary/8 shadow-sm" : "border-transparent hover:border-border hover:bg-background/80"}`}
-                >
-                  <span className="flex min-w-0 items-center gap-2">
-                    <StatusIcon status={process.status} />
-                    <span className="min-w-0 flex-1 truncate text-xs font-medium">{process.label}</span>
-                    <span className="shrink-0 text-[10px] text-muted-foreground">{STATUS_LABEL[process.status.state]}</span>
-                  </span>
-                  <span className="mt-1 block truncate pl-5 font-mono text-[10px] text-muted-foreground">{process.command}</span>
-                  <span className="mt-1 block truncate pl-5 text-[10px] text-muted-foreground">{process.owner_agent_name || "You"} · {elapsedLabel(process.elapsed_ms)}</span>
-                </button>
-              ))}
-              {!loading && processes.length === 0 && (
-                <div className="px-2 py-5 text-center">
-                  <p className="text-xs font-medium">No managed processes yet</p>
-                  <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">Start a command here, or ask a Yarn with Local Access enabled to run a dev server.</p>
-                </div>
-              )}
-            </div>
-          </aside>
-
-          <div className="flex min-h-0 flex-col p-3 md:p-4">
-            <form onSubmit={(event) => void startProcess(event)} className="mb-3 shrink-0 rounded-lg border border-border bg-card/70 p-3">
-              <div className="mb-2 flex items-center gap-2">
-                <Play className="size-3.5 text-primary" />
-                <h3 className="flex-1 text-xs font-semibold">Start a background process</h3>
-                <span className="text-[10px] text-muted-foreground">host shell</span>
-              </div>
-              <Textarea
-                value={command}
-                onChange={(event) => setCommand(event.target.value)}
-                placeholder="npm run dev"
-                aria-label="Command to start"
-                rows={2}
-                className="min-h-[3.7rem] resize-y font-mono text-xs"
-              />
-              <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_10rem]">
+            <details className="shrink-0 border-b border-border p-3">
+              <summary className="flex cursor-pointer list-none items-center gap-2 text-xs font-medium">
+                <Play className="size-3.5 text-primary" /> Start background process
+              </summary>
+              <form onSubmit={(event) => void startProcess(event)} className="mt-3 space-y-2">
+                <Textarea
+                  value={command}
+                  onChange={(event) => setCommand(event.target.value)}
+                  placeholder="npm run dev"
+                  aria-label="Command to start"
+                  rows={2}
+                  className="min-h-[3.7rem] resize-y font-mono text-xs"
+                />
                 <Input
                   value={cwd}
                   onChange={(event) => setCwd(event.target.value)}
@@ -327,66 +392,94 @@ export default function LocalProcessesDrawer({
                   value={ownerAgentId}
                   onChange={(event) => setOwnerAgentId(event.target.value)}
                   aria-label="Process owner"
-                  className="h-8 min-w-0 rounded-md border border-input bg-background px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-8 w-full min-w-0 rounded-md border border-input bg-background px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <option value="">For me</option>
                   {agents.map((agent) => <option key={agent.id} value={agent.id}>For {agent.name}</option>)}
                 </select>
-              </div>
-              <div className="mt-2 flex items-center gap-3">
-                <p className="min-w-0 flex-1 text-[10px] leading-relaxed text-muted-foreground">Processes inherit your account permissions. Line input is supported; full-screen terminal apps need a real TTY. Logs are capped and jobs stop when Loom closes.</p>
-                <Button type="submit" size="sm" disabled={!command.trim() || starting} className="shrink-0">
-                  {starting ? <Loader2 className="animate-spin" /> : <Play />}
-                  Start
+                <p className="text-[10px] leading-relaxed text-muted-foreground">Background jobs keep bounded output logs and stop when Loom closes.</p>
+                <Button type="submit" size="sm" disabled={!command.trim() || starting} className="w-full">
+                  {starting ? <Loader2 className="animate-spin" /> : <Play />} Start
                 </Button>
-              </div>
-            </form>
+              </form>
+            </details>
+            <div className="min-h-24 flex-1 space-y-1 overflow-y-auto p-2">
+              {processes.map((process) => (
+                <div key={process.id} className={`rounded-lg border ${selectedId === process.id ? "border-primary/30 bg-primary/8 shadow-sm" : "border-transparent hover:border-border hover:bg-background/80"}`}>
+                  <button
+                    type="button"
+                    onClick={() => { setSelectedId(process.id); setRightMode("process"); }}
+                    aria-pressed={selectedId === process.id}
+                    className="w-full rounded-lg px-2.5 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <StatusIcon status={process.status} />
+                      <span className="min-w-0 flex-1 truncate text-xs font-medium">{process.label}</span>
+                      <span className="shrink-0 text-[10px] text-muted-foreground">{STATUS_LABEL[process.status.state]}</span>
+                    </span>
+                    <span className="mt-1 block truncate pl-5 font-mono text-[10px] text-muted-foreground">{process.command}</span>
+                    <span className="mt-1 block truncate pl-5 text-[10px] text-muted-foreground">{process.owner_agent_name || "You"} · {elapsedLabel(process.elapsed_ms)}</span>
+                  </button>
+                </div>
+              ))}
+              {!loading && processes.length === 0 && (
+                <div className="px-2 py-5 text-center">
+                  <p className="text-xs font-medium">No managed processes yet</p>
+                  <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">Start a command here, or ask an Agent with Local Access enabled to run a dev server.</p>
+                </div>
+              )}
+            </div>
+          </aside>
 
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950 shadow-inner">
-              <div className="flex shrink-0 items-center gap-2 border-b border-white/10 px-3 py-2 text-[10px] text-zinc-400">
-                <span className="size-1.5 rounded-full bg-emerald-400" />
-                <span className="min-w-0 flex-1 truncate font-mono">{selected?.cwd || "process output"}</span>
-                {previewUrl && selected?.status.state === "running" && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    onClick={() => void openPreview()}
-                    disabled={openingPreview}
-                    className="h-6 rounded-md px-2 text-zinc-300 hover:bg-white/10 hover:text-white"
-                    aria-label={`Open local preview ${previewUrl}`}
-                  >
-                    {openingPreview ? <Loader2 className="animate-spin" /> : <Globe2 />}
-                    Open preview
-                  </Button>
-                )}
-                {selected && selected.status.state === "running" && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    onClick={() => void stopProcess(selected)}
-                    disabled={!!stoppingId}
-                    className="h-6 rounded-md px-2 text-zinc-300 hover:bg-white/10 hover:text-white"
-                    aria-label={`Stop ${selected.label}`}
-                  >
-                    {stoppingId === selected.id ? <Loader2 className="animate-spin" /> : <Square />}
-                    Stop
-                  </Button>
-                )}
-              </div>
+          <section className="flex min-h-0 min-w-0 flex-col bg-zinc-950 text-zinc-100">
+            <div className="flex min-h-11 shrink-0 items-center gap-1 border-b border-white/10 bg-zinc-900/80 px-3">
+              <Button
+                type="button"
+                size="sm"
+                variant={rightMode === "terminal" ? "secondary" : "ghost"}
+                onClick={() => setRightMode("terminal")}
+                aria-pressed={rightMode === "terminal"}
+                className="h-7 gap-1.5 text-xs"
+              >
+                <Terminal /> Shell
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={rightMode === "process" ? "secondary" : "ghost"}
+                onClick={() => setRightMode("process")}
+                aria-pressed={rightMode === "process"}
+                className="h-7 gap-1.5 text-xs"
+                disabled={!selected}
+              >
+                <Code2 /> Process output
+              </Button>
+              <span className="ml-auto min-w-0 truncate font-mono text-[10px] text-zinc-500">{rightMode === "terminal" ? cwd || "Home folder" : selected?.cwd || "Select a managed process"}</span>
+              {rightMode === "process" && previewUrl && selected?.status.state === "running" && (
+                <Button type="button" variant="ghost" size="xs" onClick={() => void openPreview()} disabled={openingPreview} className="h-6 shrink-0 px-2 text-zinc-300 hover:bg-white/10 hover:text-white" aria-label={`Open local preview ${previewUrl}`}>
+                  {openingPreview ? <Loader2 className="animate-spin" /> : <Globe2 />} Preview
+                </Button>
+              )}
+              {rightMode === "process" && selected?.status.state === "running" && (
+                <Button type="button" variant="ghost" size="xs" onClick={() => void stopProcess(selected)} disabled={!!stoppingId} className="h-6 shrink-0 px-2 text-zinc-300 hover:bg-white/10 hover:text-white" aria-label={`Stop ${selected.label}`}>
+                  {stoppingId === selected.id ? <Loader2 className="animate-spin" /> : <Square />} Stop
+                </Button>
+              )}
+            </div>
+            <div ref={terminalMountRef} aria-label="Interactive terminal" className={`min-h-0 flex-1 overflow-hidden px-4 py-3 ${rightMode === "terminal" ? "block" : "hidden"}`} />
+            <div className={`min-h-0 flex-1 flex-col overflow-hidden ${rightMode === "process" ? "flex" : "hidden"}`}>
               {selected ? (
                 <>
-                  <div className="flex shrink-0 items-center gap-2 border-b border-white/5 px-3 py-2">
+                  <div className="flex shrink-0 items-center gap-2 border-b border-white/5 px-4 py-2">
                     <StatusIcon status={selected.status} />
-                    <span className="text-xs font-medium text-zinc-200">{selected.label}</span>
+                    <span className="text-xs font-medium">{selected.label}</span>
                     <span className="text-[10px] text-zinc-500">· {selected.owner_agent_name || "You"}</span>
                     <span className="ml-auto font-mono text-[10px] text-zinc-500">{elapsedLabel(selected.elapsed_ms)}</span>
                   </div>
-                  <pre ref={outputRef} aria-label="Process output" className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words p-3 font-mono text-[11px] leading-relaxed text-zinc-200 selection:bg-primary/40">
-                    {output || <span className="text-zinc-500">Waiting for output…</span>}
+                  <pre ref={outputRef} aria-label="Process output" className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-xs leading-relaxed text-zinc-200 selection:bg-primary/40">
+                    {output || <span className="text-zinc-500">Waiting for process output…</span>}
                   </pre>
-                  <form onSubmit={(event) => void sendProcessInput(event)} className="flex shrink-0 items-end gap-2 border-t border-white/10 bg-zinc-900 p-2">
+                  <form onSubmit={(event) => void sendProcessInput(event)} className="flex shrink-0 items-end gap-2 border-t border-white/10 bg-zinc-900 p-3">
                     <Textarea
                       value={processInput}
                       onChange={(event) => setProcessInput(event.target.value)}
@@ -398,19 +491,16 @@ export default function LocalProcessesDrawer({
                       className="min-h-9 max-h-24 resize-y border-white/10 bg-black font-mono text-xs text-zinc-100 placeholder:text-zinc-500"
                     />
                     <Button type="submit" size="sm" disabled={selected.status.state !== "running" || !processInput || sendingInput} className="h-9 shrink-0">
-                      {sendingInput ? <Loader2 className="animate-spin" /> : <Send />}
-                      Send
+                      {sendingInput ? <Loader2 className="animate-spin" /> : <Send />} Send
                     </Button>
                   </form>
-                  <p className="shrink-0 border-t border-white/5 px-3 py-1 text-[10px] text-zinc-500">Input is sent as text plus Enter. This is a pipe, not a full terminal emulator.</p>
+                  <p className="shrink-0 border-t border-white/5 px-4 py-2 text-[10px] text-zinc-500">Managed process output remains separate from the interactive shell.</p>
                 </>
               ) : (
-                <div className="flex min-h-36 flex-1 items-center justify-center px-6 text-center text-xs text-zinc-500">
-                  Select a process to follow its output. Loom keeps the newest 64 KB per process.
-                </div>
+                <div className="flex min-h-36 flex-1 items-center justify-center px-6 text-center text-xs text-zinc-500">Select a managed process to inspect its logs.</div>
               )}
             </div>
-          </div>
+          </section>
         </div>
       </section>
     </div>

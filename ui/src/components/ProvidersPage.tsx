@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -14,6 +14,7 @@ import {
   ArrowLeft,
   Check,
   Clock3,
+  ExternalLink,
   KeyRound,
   Loader2,
   MessageSquare,
@@ -22,7 +23,8 @@ import {
   RefreshCw,
   Server,
   Trash2,
-} from "lucide-react";
+  Unplug,
+} from "@/components/ui/icons";
 import { Agent, api, AppState, Provider } from "../api";
 import AgentIdentity from "./AgentIdentity";
 import AgentAvatar from "./AgentAvatar";
@@ -65,6 +67,7 @@ const PROVIDER_PRESETS: ProviderPreset[] = [
 type Mode =
   | { kind: "list" }
   | { kind: "provider-catalog" }
+  | { kind: "openai-detail" }
   | { kind: "provider-detail"; id: string }
   | { kind: "agent-detail"; id: string }
   | { kind: "provider"; id?: string; presetId?: string }
@@ -90,7 +93,7 @@ export default function ProvidersPage({
   onCreateYarnRequestHandled: () => void;
 }) {
   const lastCreateYarnRequest = useRef(false);
-  const activeTab: "providers" | "yarns" = routeHash === "#/yarns" ? "yarns" : "providers";
+  const activeTab: "providers" | "agents" = routeHash === "#/agents" || routeHash === "#/yarns" ? "agents" : "providers";
   const [mode, setMode] = useState<Mode>(() =>
     createYarnRequested ? { kind: "agent" } : { kind: "list" },
   );
@@ -105,16 +108,18 @@ export default function ProvidersPage({
 
   useEffect(() => {
     const title = mode.kind === "list"
-      ? activeTab === "yarns" ? "Yarns" : "Providers"
+      ? activeTab === "agents" ? "Agents" : "Providers"
       : mode.kind === "provider-catalog"
         ? "Add provider"
-        : mode.kind === "provider-detail"
-          ? state?.providers.find((provider) => provider.id === mode.id)?.name || "Provider details"
-          : mode.kind === "agent-detail"
-            ? state?.agents.find((agent) => agent.id === mode.id)?.name || "Yarn details"
-            : mode.kind === "provider"
-              ? mode.id ? "Edit provider" : "Add provider"
-              : mode.id ? "Edit Yarn" : "Add Yarn";
+        : mode.kind === "openai-detail"
+          ? "OpenAI"
+          : mode.kind === "provider-detail"
+            ? state?.providers.find((provider) => provider.id === mode.id)?.name || "Provider details"
+            : mode.kind === "agent-detail"
+              ? state?.agents.find((agent) => agent.id === mode.id)?.name || "Agent details"
+              : mode.kind === "provider"
+                ? mode.id ? "Edit provider" : "Add provider"
+                : mode.id ? "Edit Agent" : "Add Agent";
     onPageTitleChange(title);
   }, [activeTab, mode, onPageTitleChange, state]);
 
@@ -126,10 +131,17 @@ export default function ProvidersPage({
     );
   }
 
+  const openAiPreset = PROVIDER_PRESETS.find((preset) => preset.id === "openai")!;
+  const openAiApiProvider = state.providers.find((provider) =>
+    provider.auth_mode !== "chatgpt" && matchesPreset(provider, openAiPreset));
+  const codexProvider = state.providers.find((provider) => provider.auth_mode === "chatgpt");
+  const otherProviders = state.providers.filter((provider) =>
+    provider.auth_mode !== "chatgpt" && !matchesPreset(provider, openAiPreset));
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       {mode.kind === "list" && (
-        <div className="flex h-11 shrink-0 items-stretch gap-1 border-b border-border px-3" role="tablist" aria-label="Providers and Yarns">
+        <div className="loom-workspace-tabs" role="tablist" aria-label="Providers and agents">
           <button
             type="button"
             role="tab"
@@ -137,20 +149,20 @@ export default function ProvidersPage({
             aria-selected={activeTab === "providers"}
             aria-controls="providers-panel"
             onClick={() => onNavigate("#/providers")}
-            className={`border-b-2 px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${activeTab === "providers" ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+            className={`loom-workspace-tab ${activeTab === "providers" ? "is-selected" : ""}`}
           >
             Providers
           </button>
           <button
             type="button"
             role="tab"
-            id="yarns-tab"
-            aria-selected={activeTab === "yarns"}
-            aria-controls="yarns-panel"
-            onClick={() => onNavigate("#/yarns")}
-            className={`border-b-2 px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${activeTab === "yarns" ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+            id="agents-tab"
+            aria-selected={activeTab === "agents"}
+            aria-controls="agents-panel"
+            onClick={() => onNavigate("#/agents")}
+            className={`loom-workspace-tab ${activeTab === "agents" ? "is-selected" : ""}`}
           >
-            Yarns
+            Agents
           </button>
         </div>
       )}
@@ -167,7 +179,14 @@ export default function ProvidersPage({
           )}
           {mode.kind === "provider-catalog" && (
             <ProviderCatalog
-              providers={state.providers}
+              providers={otherProviders}
+              openAiItem={(
+                <OpenAiProviderItem
+                  apiProvider={openAiApiProvider}
+                  codexProvider={codexProvider}
+                  onOpen={() => setMode({ kind: "openai-detail" })}
+                />
+              )}
               onSelect={(presetId, configuredProvider) =>
                 setMode(configuredProvider
                   ? { kind: "provider-detail", id: configuredProvider.id }
@@ -184,9 +203,17 @@ export default function ProvidersPage({
               backLabel={mode.id ? "Provider details" : "Available providers"}
               onDone={async () => {
                 await onRefresh();
-                setMode(mode.id ? { kind: "provider-detail", id: mode.id } : { kind: "list" });
+                const editedProvider = state.providers.find((p) => p.id === mode.id);
+                setMode(mode.id && editedProvider && matchesPreset(editedProvider, openAiPreset)
+                  ? { kind: "openai-detail" }
+                  : mode.id ? { kind: "provider-detail", id: mode.id } : { kind: "list" });
               }}
-              onCancel={() => setMode(mode.id ? { kind: "provider-detail", id: mode.id } : { kind: "provider-catalog" })}
+              onCancel={() => {
+                const editedProvider = state.providers.find((p) => p.id === mode.id);
+                setMode(mode.id && editedProvider && matchesPreset(editedProvider, openAiPreset)
+                  ? { kind: "openai-detail" }
+                  : mode.id ? { kind: "provider-detail", id: mode.id } : { kind: "provider-catalog" });
+              }}
             />
           )}
           {mode.kind === "agent" && (
@@ -195,12 +222,22 @@ export default function ProvidersPage({
               megathreadOnly={mode.id === "loom-megathread"}
               providers={state.providers}
               defaultProvider={state.providers[0]?.id}
-              backLabel={mode.id ? "Yarn details" : "Yarns"}
+              backLabel={mode.id ? "Agent details" : "Agents"}
               onDone={async () => {
                 await onRefresh();
                 setMode(mode.id ? { kind: "agent-detail", id: mode.id } : { kind: "list" });
               }}
               onCancel={() => setMode(mode.id ? { kind: "agent-detail", id: mode.id } : { kind: "list" })}
+            />
+          )}
+          {mode.kind === "openai-detail" && (
+            <OpenAiProviderDetail
+              apiProvider={openAiApiProvider}
+              agents={state.agents.filter((agent) =>
+                agent.provider_id === openAiApiProvider?.id || agent.provider_id === codexProvider?.id)}
+              onBack={() => setMode({ kind: "list" })}
+              onRefresh={onRefresh}
+              onOpenAgent={onOpenAgent}
             />
           )}
           {mode.kind === "provider-detail" && (() => {
@@ -218,6 +255,11 @@ export default function ProvidersPage({
                   setMode({ kind: "list" });
                   await onRefresh();
                 }}
+                onDisconnect={provider.auth_mode === "chatgpt" ? async () => {
+                  await api.disconnectChatGpt();
+                  setMode({ kind: "list" });
+                  await onRefresh();
+                } : undefined}
                 onOpenAgent={onOpenAgent}
               />
             );
@@ -246,6 +288,322 @@ export default function ProvidersPage({
   );
 }
 
+function ChatGPTPlanCard({ onRefresh }: {
+  onRefresh: () => Promise<void>;
+}) {
+  const [account, setAccount] = useState<{ connected: boolean; email: string | null } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [disconnectOpen, setDisconnectOpen] = useState(false);
+  const attemptIdRef = useRef("");
+  const stoppedRef = useRef(false);
+
+  useEffect(() => {
+    let alive = true;
+    void api.chatGptAccount().then((value) => {
+      if (alive) setAccount(value);
+    }).catch((cause) => {
+      if (alive) setError(getErrorMessage(cause) || "Could not read the ChatGPT connection status.");
+    });
+    return () => {
+      alive = false;
+      stoppedRef.current = true;
+      const id = attemptIdRef.current;
+      attemptIdRef.current = "";
+      if (id) void api.cancelChatGptOAuth(id).catch(() => undefined);
+    };
+  }, []);
+
+  const connect = async () => {
+    let phase = "starting the local OpenAI sign-in request";
+    setBusy(true);
+    setError("");
+    setMessage("Opening ChatGPT sign-in…");
+    stoppedRef.current = false;
+    try {
+      const attempt = await api.startChatGptOAuth();
+      attemptIdRef.current = attempt.id;
+      phase = "opening OpenAI sign-in in your default browser";
+      await invoke("open_external_url", { url: attempt.url });
+      setMessage("Finish sign-in in your browser. Loom will update when it completes.");
+      phase = "waiting for the browser sign-in to finish";
+      const deadline = Date.now() + attempt.timeout_seconds * 1000;
+      while (!stoppedRef.current && Date.now() < deadline) {
+        await new Promise((resolve) => window.setTimeout(resolve, 1000));
+        if (stoppedRef.current) return;
+        phase = "checking the local sign-in status";
+        const result = await api.chatGptOAuthStatus(attempt.id);
+        if (result.status === "connected") {
+          attemptIdRef.current = "";
+          const connectedAccount = await api.chatGptAccount();
+          setAccount(connectedAccount);
+          phase = "loading available OpenAI models";
+          const models = await api.providerModels(connectedAccount.provider_id);
+          setMessage(models.live
+            ? `ChatGPT plan connected. Loom found ${models.models.length} available models.`
+            : `ChatGPT plan connected. Refresh models to retry: ${models.error || "the model list was unavailable"}`);
+          await onRefresh();
+          return;
+        }
+        if (result.status === "failed" || result.status === "expired") {
+          throw new Error(result.message || "ChatGPT sign-in did not complete.");
+        }
+      }
+      if (!stoppedRef.current) throw new Error("ChatGPT sign-in timed out. Start again to reconnect.");
+    } catch (cause) {
+      if (!stoppedRef.current) {
+        const reason = getErrorMessage(cause);
+        const localServiceFailure = /could not reach its local service|load failed/i.test(reason);
+        setError(localServiceFailure && phase === "starting the local OpenAI sign-in request"
+          ? "Loom could not reach its local sign-in service. Restart Loom and try again."
+          : reason === "Load failed"
+          ? `Loom could not complete the sign-in while ${phase}. Check that Loom is running and that your default browser can open the OpenAI sign-in page, then retry.`
+          : reason
+            ? `Could not connect OpenAI while ${phase}: ${reason}`
+            : `Could not connect OpenAI while ${phase}.`);
+        setMessage("");
+      }
+    } finally {
+      const id = attemptIdRef.current;
+      attemptIdRef.current = "";
+      if (id) void api.cancelChatGptOAuth(id).catch(() => undefined);
+      if (!stoppedRef.current) setBusy(false);
+    }
+  };
+
+  const disconnect = async () => {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      await api.disconnectChatGpt();
+      setAccount({ connected: false, email: null });
+      await onRefresh();
+      setDisconnectOpen(false);
+    } catch (cause) {
+      setError(getErrorMessage(cause) || "Could not disconnect the ChatGPT plan.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card>
+      <CardContent className="space-y-4">
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-muted">
+              <ProviderMark baseUrl="https://api.openai.com/v1" />
+            </div>
+            <div>
+              <h3 className="font-medium">Codex with ChatGPT plan</h3>
+              <p className="mt-1 text-sm text-muted-foreground">Connect your ChatGPT account to use its Codex models in Loom.</p>
+            </div>
+          </div>
+          {account?.connected ? (
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => setDisconnectOpen(true)}>
+              {busy ? <Loader2 className="animate-spin" /> : <Unplug />} Disconnect
+            </Button>
+          ) : (
+            <Button size="sm" disabled={!isTauri() || busy} onClick={() => void connect()}>
+              {busy ? <Loader2 className="animate-spin" /> : <ExternalLink />} Connect ChatGPT
+            </Button>
+          )}
+        </div>
+        <div className="space-y-1 text-sm">
+          {account?.email && <p className="text-muted-foreground">Connected as {account.email}</p>}
+          {account?.connected && <Badge variant="secondary"><Check /> Codex connected</Badge>}
+          {message && <p role="status" className="text-muted-foreground">{message}</p>}
+          {error && <p role="alert" className="text-destructive">{error}</p>}
+        </div>
+      </CardContent>
+      {disconnectOpen && (
+        <ConfirmationDialog
+          title="Disconnect ChatGPT plan?"
+          description="Loom will remove the saved plan authorization on this computer. Agents using this provider will stop connecting until you sign in again."
+          confirmLabel="Disconnect"
+          busy={busy}
+          error={error}
+          onCancel={() => setDisconnectOpen(false)}
+          onConfirm={() => void disconnect()}
+        />
+      )}
+    </Card>
+  );
+}
+
+function OpenAiProviderItem({
+  apiProvider,
+  codexProvider,
+  onOpen,
+}: {
+  apiProvider?: Provider;
+  codexProvider?: Provider;
+  onOpen: () => void;
+}) {
+  return (
+    <DirectoryItemCard
+      title="OpenAI"
+      description="Configure API access or connect your ChatGPT plan"
+      icon={<ProviderMark baseUrl="https://api.openai.com/v1" />}
+      badges={(
+        <div className="flex flex-wrap gap-1.5">
+          {apiProvider?.has_key && <Badge variant="secondary"><Check /> API key</Badge>}
+          {codexProvider && <Badge variant="secondary"><Check /> Codex connected</Badge>}
+        </div>
+      )}
+      onOpen={onOpen}
+      ariaLabel="Open OpenAI settings"
+      variant="ghost"
+    />
+  );
+}
+
+function OpenAiApiConnection({
+  provider,
+  onRefresh,
+}: {
+  provider?: Provider;
+  onRefresh: () => Promise<void>;
+}) {
+  const [apiKey, setApiKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
+
+  const test = async () => {
+    setTesting(true);
+    setError("");
+    setStatus("");
+    try {
+      const result = provider && !apiKey.trim()
+        ? await api.providerModels(provider.id)
+        : await api.probeModels({
+          base_url: provider?.base_url || "https://api.openai.com/v1",
+          api_key: apiKey.trim() || undefined,
+        });
+      setStatus(result.live ? `Connected. ${result.models.length} models found.` : result.error || "No model response was returned.");
+    } catch (cause) {
+      setError(getErrorMessage(cause) || "Could not test the OpenAI API key.");
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const save = async () => {
+    if (!provider && !apiKey.trim()) {
+      setError("Enter an API key to connect OpenAI API access.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setStatus("");
+    try {
+      if (provider) {
+        await api.updateProvider(provider.id, {
+          name: provider.name,
+          base_url: provider.base_url,
+          api_key: apiKey.trim() || undefined,
+        });
+      } else {
+        await api.createProvider({ name: "OpenAI", base_url: "https://api.openai.com/v1", api_key: apiKey.trim() });
+      }
+      setApiKey("");
+      setStatus("OpenAI API access saved on this computer.");
+      await onRefresh();
+    } catch (cause) {
+      setError(getErrorMessage(cause) || "Could not save OpenAI API access.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card>
+      <CardContent className="space-y-4">
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-muted"><KeyRound /></div>
+            <div>
+              <h3 className="font-medium">OpenAI API</h3>
+              <p className="mt-1 text-sm text-muted-foreground">Use API platform billing with an API key.</p>
+            </div>
+          </div>
+          <Badge variant={provider?.has_key ? "secondary" : "outline"}>
+            {provider?.has_key ? "Key saved" : "Not connected"}
+          </Badge>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="openai-api-key">API key</Label>
+          <Input
+            id="openai-api-key"
+            type="password"
+            autoComplete="new-password"
+            placeholder={provider?.has_key ? "Enter a new key to replace the saved key" : "sk-…"}
+            value={apiKey}
+            onChange={(event) => setApiKey(event.target.value)}
+            onKeyDown={(event) => { if (event.key === "Enter") void save(); }}
+          />
+          <p className="text-xs text-muted-foreground">The key stays in Loom’s local configuration. ChatGPT plan access is managed separately below.</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => void save()} disabled={busy || testing}>
+            {busy ? <Loader2 className="animate-spin" /> : <KeyRound />} {provider?.has_key ? "Update API key" : "Save API key"}
+          </Button>
+          <Button variant="outline" onClick={() => void test()} disabled={testing || busy || (!provider && !apiKey.trim())}>
+            {testing ? <Loader2 className="animate-spin" /> : <RefreshCw />} Test connection
+          </Button>
+        </div>
+        {status && <p role="status" className="text-sm text-muted-foreground">{status}</p>}
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
+function OpenAiProviderDetail({
+  apiProvider,
+  agents,
+  onBack,
+  onRefresh,
+  onOpenAgent,
+}: {
+  apiProvider?: Provider;
+  agents: Agent[];
+  onBack: () => void;
+  onRefresh: () => Promise<void>;
+  onOpenAgent: (agent: Agent) => void;
+}) {
+  return (
+    <section className="space-y-5" aria-labelledby="openai-detail-heading">
+      <Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft /> Providers</Button>
+      <div className="flex items-center gap-3">
+        <div className="grid size-12 shrink-0 place-items-center rounded-xl bg-muted"><ProviderMark baseUrl="https://api.openai.com/v1" /></div>
+        <div>
+          <h2 id="openai-detail-heading" className="text-xl font-semibold tracking-tight">OpenAI</h2>
+          <p className="mt-1 text-sm text-muted-foreground">Choose API access or connect Codex through your ChatGPT plan.</p>
+        </div>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <OpenAiApiConnection provider={apiProvider} onRefresh={onRefresh} />
+        <ChatGPTPlanCard onRefresh={onRefresh} />
+      </div>
+      {agents.length > 0 && (
+        <section className="space-y-3">
+          <h3 className="font-medium">Agents using OpenAI</h3>
+          <div className="flex flex-wrap gap-2">
+            {agents.map((agent) => (
+              <AgentIdentity key={agent.id} agent={agent} onOpenAgent={onOpenAgent} variant="chip" />
+            ))}
+          </div>
+        </section>
+      )}
+    </section>
+  );
+}
+
 function ListView({
   state,
   onEdit,
@@ -255,7 +613,7 @@ function ListView({
   state: AppState;
   onEdit: (m: Mode) => void;
   onOpenAgent: (agent: Agent) => void;
-  activeTab: "providers" | "yarns";
+  activeTab: "providers" | "agents";
 }) {
   const agentsByProvider = useMemo(() => {
     const map: Record<string, Agent[]> = {};
@@ -263,8 +621,13 @@ function ListView({
     return map;
   }, [state.agents]);
 
-  const connectedProviders = state.providers.filter((provider) => provider.has_key);
-  const providersNeedingKey = state.providers.filter((provider) => !provider.has_key);
+  const otherProviders = state.providers.filter((provider) =>
+    provider.auth_mode !== "chatgpt" && !matchesPreset(provider, PROVIDER_PRESETS.find((preset) => preset.id === "openai")!));
+  const openAiApiProvider = state.providers.find((provider) =>
+    provider.auth_mode !== "chatgpt" && matchesPreset(provider, PROVIDER_PRESETS.find((preset) => preset.id === "openai")!));
+  const codexProvider = state.providers.find((provider) => provider.auth_mode === "chatgpt");
+  const connectedProviders = otherProviders.filter((provider) => provider.has_key);
+  const providersNeedingKey = otherProviders.filter((provider) => !provider.has_key);
 
   const renderProviderCard = (provider: Provider, connected: boolean) => (
     <DirectoryItemCard
@@ -273,7 +636,7 @@ function ListView({
       description={provider.base_url}
       icon={<ProviderMark baseUrl={provider.base_url} />}
       badges={connected
-        ? <Badge variant="secondary"><Check /> Key saved</Badge>
+        ? <Badge variant="secondary"><Check /> {provider.auth_mode === "chatgpt" ? "Plan connected" : "Key saved"}</Badge>
         : <Badge variant="outline">Needs API key</Badge>}
       onOpen={() => onEdit({ kind: "provider-detail", id: provider.id })}
       ariaLabel={`Open details for ${provider.name}`}
@@ -285,7 +648,6 @@ function ListView({
               key={agent.id}
               agent={agent}
               onOpenAgent={onOpenAgent}
-              showModel
               variant="chip"
             />
           ))}
@@ -299,7 +661,14 @@ function ListView({
       {activeTab === "providers" && (
         <div id="providers-panel" role="tabpanel" aria-labelledby="providers-tab" className="space-y-6">
           <ProviderCatalog
-            providers={state.providers}
+            providers={otherProviders}
+            openAiItem={(
+              <OpenAiProviderItem
+                apiProvider={openAiApiProvider}
+                codexProvider={codexProvider}
+                onOpen={() => onEdit({ kind: "openai-detail" })}
+              />
+            )}
             onSelect={(presetId, configuredProvider) =>
               onEdit(configuredProvider
                 ? { kind: "provider-detail", id: configuredProvider.id }
@@ -342,13 +711,13 @@ function ListView({
         </div>
       )}
 
-      {activeTab === "yarns" && (
-        <section id="yarns-panel" role="tabpanel" aria-labelledby="yarns-tab" className="space-y-3">
+      {activeTab === "agents" && (
+        <section id="agents-panel" role="tabpanel" aria-labelledby="agents-tab" className="space-y-3">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-lg font-medium">Yarns</h2>
+            <h2 className="text-lg font-medium">Agents</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              A Yarn pairs a name with a model and instructions. Chat with one Yarn, or bring up to four together as a team.
+              An Agent pairs a name with a model and instructions. Chat with one Agent, or bring up to four together as a team.
             </p>
           </div>
           <Button
@@ -356,8 +725,8 @@ function ListView({
             size="icon-sm"
             onClick={() => onEdit({ kind: "agent" })}
             disabled={state.providers.length === 0}
-            title={state.providers.length === 0 ? "Add a provider first" : "Add Yarn"}
-            aria-label="Add Yarn"
+            title={state.providers.length === 0 ? "Add a provider first" : "Add Agent"}
+            aria-label="Add Agent"
           >
             <Plus />
           </Button>
@@ -366,9 +735,9 @@ function ListView({
           {state.agents.length === 0 && (
             <Empty className="border border-border sm:col-span-2">
               <EmptyHeader>
-                <EmptyMedia variant="icon"><AgentAvatar name="Yarn" size={20} animated={false} /></EmptyMedia>
-                <EmptyTitle>No Yarns yet</EmptyTitle>
-                <EmptyDescription>Add a provider first, then create a Yarn.</EmptyDescription>
+                <EmptyMedia variant="icon"><AgentAvatar name="Agent" size={20} animated={false} /></EmptyMedia>
+                <EmptyTitle>No Agents yet</EmptyTitle>
+                <EmptyDescription>Add a provider first, then create an Agent.</EmptyDescription>
               </EmptyHeader>
             </Empty>
           )}
@@ -408,11 +777,13 @@ function ListView({
 
 function ProviderCatalog({
   providers,
+  openAiItem,
   onSelect,
   onCustom,
   onCancel,
 }: {
   providers: Provider[];
+  openAiItem: ReactNode;
   onSelect: (presetId: string, configuredProvider?: Provider) => void;
   onCustom: () => void;
   onCancel?: () => void;
@@ -431,7 +802,8 @@ function ProviderCatalog({
         </p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
-        {PROVIDER_PRESETS.map((preset) => {
+        {openAiItem}
+        {PROVIDER_PRESETS.filter((preset) => preset.id !== "openai").map((preset) => {
           const installed = providers.find((provider) => matchesPreset(provider, preset));
           return (
             <DirectoryItemCard
@@ -534,6 +906,7 @@ function ProviderDetail({
   onEdit,
   onRefresh,
   onDelete,
+  onDisconnect,
   onOpenAgent,
 }: {
   provider: Provider;
@@ -542,6 +915,7 @@ function ProviderDetail({
   onEdit: () => void;
   onRefresh: () => Promise<void>;
   onDelete: () => Promise<void>;
+  onDisconnect?: () => Promise<void>;
   onOpenAgent: (agent: Agent) => void;
 }) {
   const [refreshing, setRefreshing] = useState(false);
@@ -550,6 +924,9 @@ function ProviderDetail({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [disconnectOpen, setDisconnectOpen] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
+  const [disconnectError, setDisconnectError] = useState("");
 
   const refreshModels = async () => {
     setRefreshing(true);
@@ -593,7 +970,7 @@ function ProviderDetail({
               <div className="flex flex-wrap items-center gap-2">
                 <h2 id="provider-detail-heading" className="text-xl font-semibold tracking-tight">{provider.name}</h2>
                 <Badge variant={provider.has_key ? "secondary" : "outline"}>
-                  {provider.has_key ? "Key saved" : "Needs API key"}
+                  {provider.auth_mode === "chatgpt" ? "Plan connected" : provider.has_key ? "Key saved" : "Needs API key"}
                 </Badge>
               </div>
               <p className="mt-1 break-all text-sm text-muted-foreground">{provider.base_url}</p>
@@ -603,10 +980,18 @@ function ProviderDetail({
             <Button variant="outline" onClick={() => void refreshModels()} disabled={refreshing}>
               {refreshing ? <Loader2 className="animate-spin" /> : <RefreshCw />} Refresh models
             </Button>
-            <Button variant="outline" onClick={onEdit}><Pencil /> Edit</Button>
-            <Button variant="destructive" onClick={() => { setDeleteError(""); setConfirmOpen(true); }}>
-              <Trash2 /> Delete
-            </Button>
+            {provider.auth_mode === "chatgpt" ? (
+              <Button variant="outline" onClick={() => { setDisconnectError(""); setDisconnectOpen(true); }}>
+                <Unplug /> Disconnect
+              </Button>
+            ) : (
+              <>
+                <Button variant="outline" onClick={onEdit}><Pencil /> Edit</Button>
+                <Button variant="destructive" onClick={() => { setDeleteError(""); setConfirmOpen(true); }}>
+                  <Trash2 /> Delete
+                </Button>
+              </>
+            )}
           </div>
         </div>
         {refreshNote && <p role="status" className="text-sm text-muted-foreground">{refreshNote}</p>}
@@ -616,7 +1001,7 @@ function ProviderDetail({
             <CardContent className="space-y-4">
               <div>
                 <h3 className="text-sm font-medium">Connection</h3>
-                <p className="mt-1 text-sm text-muted-foreground">Loom uses this compatible endpoint for requests from its Yarns.</p>
+                <p className="mt-1 text-sm text-muted-foreground">Loom uses this compatible endpoint for requests from its Agents.</p>
               </div>
               <div className="space-y-1">
                 <Label>API address</Label>
@@ -624,7 +1009,7 @@ function ProviderDetail({
               </div>
               <div className="flex items-center justify-between gap-3 text-sm">
                 <span className="text-muted-foreground">Credential</span>
-                <span>{provider.has_key ? "Saved on this computer" : "No key saved"}</span>
+                <span>{provider.auth_mode === "chatgpt" ? "ChatGPT account authorization" : provider.has_key ? "Saved on this computer" : "No key saved"}</span>
               </div>
             </CardContent>
           </Card>
@@ -646,17 +1031,17 @@ function ProviderDetail({
           <Card className="lg:col-span-2">
             <CardContent className="space-y-3">
               <div>
-                <h3 className="text-sm font-medium">Yarns using this provider</h3>
-                <p className="mt-1 text-sm text-muted-foreground">These Yarns will be removed if you delete this provider.</p>
+                <h3 className="text-sm font-medium">Agents using this provider</h3>
+                <p className="mt-1 text-sm text-muted-foreground">These Agents will be removed if you delete this provider.</p>
               </div>
               {agents.length > 0 ? (
                 <div className="flex flex-wrap gap-1.5">
                   {agents.map((agent) => (
-                    <AgentIdentity key={agent.id} agent={agent} onOpenAgent={onOpenAgent} showModel variant="chip" />
+                    <AgentIdentity key={agent.id} agent={agent} onOpenAgent={onOpenAgent} variant="chip" />
                   ))}
                 </div>
               ) : (
-                <p className="text-sm text-muted-foreground">No Yarns currently use this provider.</p>
+                <p className="text-sm text-muted-foreground">No Agents currently use this provider.</p>
               )}
             </CardContent>
           </Card>
@@ -665,12 +1050,35 @@ function ProviderDetail({
       {confirmOpen && (
         <ConfirmationDialog
           title={`Delete ${provider.name}?`}
-          description="This removes the provider and its saved API key. Any Yarns that use it will also be removed. Their chat history and files remain saved."
+          description="This removes the provider and its saved API key. Any Agents that use it will also be removed. Their chat history and files remain saved."
           confirmLabel="Delete provider"
           busy={deleting}
           error={deleteError}
           onCancel={() => { if (!deleting) setConfirmOpen(false); }}
           onConfirm={() => void deleteProvider()}
+        />
+      )}
+      {disconnectOpen && (
+        <ConfirmationDialog
+          title="Disconnect ChatGPT plan?"
+          description="Loom will remove the saved plan authorization on this computer. Agents using this provider will stop connecting until you sign in again."
+          confirmLabel="Disconnect"
+          busy={disconnecting}
+          error={disconnectError}
+          onCancel={() => setDisconnectOpen(false)}
+          onConfirm={() => {
+            setDisconnecting(true);
+            void (async () => {
+              try {
+                await onDisconnect?.();
+              } catch (cause) {
+                setDisconnectError(getErrorMessage(cause) || "Could not disconnect the ChatGPT plan.");
+              } finally {
+                setDisconnecting(false);
+                setDisconnectOpen(false);
+              }
+            })();
+          }}
         />
       )}
     </>
@@ -703,22 +1111,22 @@ function AgentDetail({
     try {
       await onDelete();
     } catch (error) {
-      setDeleteError(getErrorMessage(error) || "Could not delete this Yarn. Try again.");
+      setDeleteError(getErrorMessage(error) || "Could not delete this Agent. Try again.");
       setDeleting(false);
     }
   };
 
   return (
     <>
-      <section className="space-y-5" aria-labelledby="yarn-detail-heading">
+      <section className="space-y-5" aria-labelledby="agent-detail-heading">
         <Button variant="ghost" size="sm" onClick={onBack}>
-          <ArrowLeft /> Yarns
+          <ArrowLeft /> Agents
         </Button>
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex min-w-0 items-center gap-3">
             <AgentAvatar name={agent.name} color={agent.color} avatarStyle={agent.avatar_style} size={48} />
             <div className="min-w-0">
-              <h2 id="yarn-detail-heading" className="text-xl font-semibold tracking-tight">{agent.name}</h2>
+              <h2 id="agent-detail-heading" className="text-xl font-semibold tracking-tight">{agent.name}</h2>
               <p className="mt-1 break-all text-sm text-muted-foreground">{provider?.name || "Provider unavailable"} · {agent.model}</p>
             </div>
           </div>
@@ -731,7 +1139,7 @@ function AgentDetail({
               <>
                 <Button variant="outline" onClick={onEdit}><Pencil /> Edit</Button>
                 <Button variant="destructive" onClick={() => { setDeleteError(""); setConfirmOpen(true); }}>
-                  <Trash2 /> Delete Yarn
+                  <Trash2 /> Delete Agent
                 </Button>
               </>
             )}
@@ -739,12 +1147,12 @@ function AgentDetail({
         </div>
         {agent.is_special && agent.id === "loom-megathread" && (
           <p className="text-sm text-muted-foreground">
-            Choose the provider and model Megathread uses. Its name and desktop behavior stay managed by Loom.
+            Choose the provider and model Loom Assistant uses. Its name and desktop behavior stay managed by Loom.
           </p>
         )}
         {agent.is_special && agent.id !== "loom-megathread" && (
           <p className="text-sm text-muted-foreground">
-            This reserved Yarn cannot join teams or be deleted. Open its chat to choose a provider and model in Yarn settings.
+            This reserved Agent cannot join teams or be deleted. Open its chat to choose a provider and model in Agent settings.
           </p>
         )}
         <div className="grid gap-4 lg:grid-cols-2">
@@ -771,7 +1179,7 @@ function AgentDetail({
               {agent.system_prompt.trim() ? (
                 <p className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words text-sm leading-relaxed">{agent.system_prompt}</p>
               ) : (
-                <p className="text-sm text-muted-foreground">This Yarn has no custom instructions.</p>
+                <p className="text-sm text-muted-foreground">This Agent has no custom instructions.</p>
               )}
             </CardContent>
           </Card>
@@ -780,8 +1188,8 @@ function AgentDetail({
       {confirmOpen && (
         <ConfirmationDialog
           title={`Delete ${agent.name}?`}
-          description="This permanently removes the Yarn and its one-to-one chat history. Team chats stay saved, and Loom removes this Yarn from team rosters."
-          confirmLabel="Delete Yarn"
+          description="This permanently removes the Agent and its one-to-one chat history. Team chats stay saved, and Loom removes this Agent from team rosters."
+          confirmLabel="Delete Agent"
           busy={deleting}
           error={deleteError}
           onCancel={() => { if (!deleting) setConfirmOpen(false); }}
@@ -1121,7 +1529,7 @@ function AgentForm({
         <CardContent className="space-y-4">
           {megathreadOnly && (
             <div className="space-y-1">
-              <h2 className="text-lg font-semibold">Megathread model</h2>
+              <h2 className="text-lg font-semibold">Loom Assistant model</h2>
               <p className="text-sm text-muted-foreground">Choose the provider and model used for desktop-assistance replies.</p>
             </div>
           )}
@@ -1203,7 +1611,7 @@ function AgentForm({
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               rows={3}
-              placeholder="Optional. How this Yarn should behave."
+              placeholder="Optional. How this Agent should behave."
             />
           </div>}
 
@@ -1245,7 +1653,7 @@ function AgentForm({
           onClick={save}
           disabled={saving || (!megathreadOnly && !name.trim()) || !model.trim() || !providerId}
         >
-          {saving && <Loader2 className="animate-spin" />} {megathreadOnly ? "Save model settings" : "Save Yarn"}
+          {saving && <Loader2 className="animate-spin" />} {megathreadOnly ? "Save model settings" : "Save Agent"}
         </Button>
       </div>
     </div>

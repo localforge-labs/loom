@@ -12,15 +12,32 @@ Headless servers signed in to the same account appear in **Account → Connected
 
 If Google sign-in reports that an account is not linked, sign in with the method originally used for that Loom account, then choose **Connect Google** under **Account → Sign-in methods**. Use the same email address for both methods. Loom links the provider only after you are signed in to the existing account.
 
-## GitHub connection
+## GitHub
 
-Loom can connect a GitHub account to list repositories. The UI supports browser authorization, device authorization, and a manually supplied access token. The current device flow requests `read:user` and `repo` scopes. The integration stores its token and login in the local config file; the token is never returned through the MCP interface.
+Connect GitHub with a personal access token from **Settings → Integrations → GitHub**. Loom verifies the token and stores it in the owner-only local config file; it never returns the credential through the MCP interface. A fine-grained token can be limited to selected repositories. Grant repository **Metadata: read** to list repositories. For repository actions through GitHub's provider MCP server, also grant **Contents: read/write** and **Pull requests: read/write** as needed. The token's grants are the upper bound on what Loom can do.
 
-The GitHub repository endpoint returns repository metadata such as name, visibility, description, web URL, default branch, and update time. Disconnecting removes the locally saved token.
+Loom uses GitHub's official hosted MCP server for Agent tools. It discovers that server's available tools when an Agent turn starts and calls the selected provider tool directly. Read-only operations follow the configured tool-access policy. Any tool that can change remote data or send information asks for approval before the call, including when Full Access is selected. Loom does not offer a local Git clone, shell, or arbitrary `git push` interface through this integration. Repository listing in Settings is a separate GitHub API view.
 
-## Provider browser authorization
+## Linear
 
-Browser sign-in is available for the hosted endpoint supported by this build. It uses a PKCE code challenge and a loopback callback; each attempt expires after 180 seconds. The callback exchanges the code for an API key and writes it to local provider configuration. If browser authorization fails or times out, the UI offers manual API-key entry. Other compatible endpoints use API keys.
+Connect Linear with an API key from **Settings → Integrations → Linear**. Loom uses that credential for its issue search view and to connect to Linear's official hosted MCP server for Agent tools. The key inherits the access granted to its Linear account. Loom discovers the provider's available tools for each Agent turn; any remote change or information-sending tool requires per-action approval. Disconnecting removes the locally saved key.
+
+## Notion and Slack
+
+Loom currently uses each service's official API for these token-based, read-only search integrations. It does not present a fake browser sign-in flow. A real redirect-and-return OAuth connection for these services is not implemented yet; until that exists, connect with their traditional credentials.
+
+- **Notion:** Create an internal integration with read-content access, then share the pages or parent pages Loom should search with it. Loom searches page titles and returns matching page titles, links, and last-edited dates. See [Notion's search API](https://developers.notion.com/reference/post-search).
+- **Slack:** Connect a Slack user token with the `search:read` scope. Loom searches messages visible to that user and returns message text, channel, author, and permalink. See [Slack's `search.messages` method](https://docs.slack.dev/reference/methods/search.messages/).
+
+These two search integrations are exposed to Agents as Loom's read-only MCP tools. Their API search tools do not create, edit, or delete content. `loom_get_integrations` reports connection booleans without account identifiers or credentials.
+
+## Browser authorization
+
+The existing browser sign-in in **Providers** is for the configured hosted inference endpoint only. It is not an account-linking flow for GitHub, Notion, Linear, or Slack. Other compatible inference endpoints use API keys.
+
+## Built-in capabilities
+
+The **Integrations** tab lists GitHub, Notion, Linear, and Slack. Loom's built-in capabilities, including Browser Control, Internet access, Local Access, and MCP tool use, are listed separately under **Skills** and can be enabled for each Agent. Loom's built-in Agent runtime connects directly to GitHub and Linear provider MCP tools when credentials are saved. The current Notion and Slack Agent tools use Loom's read-only API adapters. Loom does not provide a general-purpose editor for arbitrary remote MCP servers.
 
 ## Cloud saving
 

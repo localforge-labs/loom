@@ -19,7 +19,7 @@ import {
   ShieldCheck,
   Upload,
   UserRound,
-} from "lucide-react";
+} from "@/components/ui/icons";
 import { Account, api } from "../api";
 import ConnectedServersCard from "./ConnectedServersCard";
 import { authClient, getSignedInAccount } from "../auth";
@@ -535,7 +535,7 @@ export default function AccountPage({
                     </div>
 
                     <fieldset disabled={!syncAvailable || busy} className="space-y-3 disabled:opacity-60">
-                      <legend className="text-sm font-medium">Choose a yarn face</legend>
+                      <legend className="text-sm font-medium">Choose an avatar</legend>
                       <div className="grid grid-cols-4 gap-2">
                         {USER_AVATAR_STYLES.map((option, index) => {
                           const selected = !customImage && avatarStyle === option.id;
@@ -592,7 +592,7 @@ export default function AccountPage({
                           );
                         })}
                       </div>
-                      <p className="text-xs text-muted-foreground">{customImage ? "Your uploaded image" : `${getYarnColorName(avatarColor)} wool`}</p>
+                      <p className="text-xs text-muted-foreground">{customImage ? "Your uploaded image" : `${getYarnColorName(avatarColor)} color`}</p>
                     </fieldset>
 
                     <div className="flex flex-wrap items-center gap-2">
@@ -674,7 +674,7 @@ export default function AccountPage({
                       <span>Name, email, profile icon, and server connection details stay with your account.</span>
                     </div>
                     <p className="text-xs leading-relaxed text-muted-foreground">
-                      Chats, provider keys, settings, and Yarn setup remain on this computer.
+                      Chats, provider keys, settings, and Agent setup remain on this computer.
                     </p>
                   </CardContent>
                 </Card>
@@ -748,7 +748,7 @@ export default function AccountPage({
         <div className="relative shrink-0 space-y-1.5">
           <h2 className="text-2xl font-semibold leading-tight tracking-tight">Your space, tied together.</h2>
           <p className="max-w-[420px] text-sm leading-relaxed text-primary-foreground/80">
-            Chats, provider keys, settings, and Yarn setup stay local.
+            Chats, provider keys, settings, and Agent setup stay local.
           </p>
         </div>
       </section>

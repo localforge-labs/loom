@@ -13,7 +13,7 @@ The app serves the React interface and JSON API from the same Axum service. The 
 | `GET` | `/api/state` | Initial UI state: providers, agents, settings, home and data directory. This includes configured prompts and local paths. |
 | `POST` | `/api/settings` | Update global generation settings, workspace, default agent, memory toggle, and MCP approval mode. |
 | `GET` | `/api/mcp/approvals` | List currently pending tool approvals, including MCP, Internet access, Browser Control, and Local Access requests whose stream event may have been missed. Each request includes `expires_at_ms` (Unix time in milliseconds) and, when an action always needs approval, `danger_reason`. |
-| `POST` | `/api/mcp/approvals/{id}` | Approve or deny one pending tool call. JSON body: `{ "approved": true|false, "allow_for_task": true|false, "confirmed": true|false }`. `allow_for_task` is optional and grants only an eligible capability for the current Yarn reply. `confirmed` completes the second step for a Megathread action. Pending decisions expire after five minutes. |
+| `POST` | `/api/mcp/approvals/{id}` | Approve or deny one pending tool call. JSON body: `{ "approved": true|false, "allow_for_task": true|false, "confirmed": true|false }`. `allow_for_task` is optional and grants only an eligible capability for the current Agent reply. `confirmed` completes the second step for a Megathread action. Pending decisions expire after five minutes. |
 | `GET`, `POST` | `/api/skills` | List installed and built-in skills or install a Markdown skill. |
 | `PATCH`, `DELETE` | `/api/skills/{id}` | Save an override for the built-in skill or remove an installed skill. |
 | `GET`, `POST` | `/api/providers` | List or create provider configurations. Keys are never included in responses; `has_key` is returned. |
@@ -24,10 +24,10 @@ The app serves the React interface and JSON API from the same Axum service. The 
 | `PATCH`, `DELETE` | `/api/providers/{id}` | Edit or remove a provider. Removing it also removes its agents. |
 | `POST` | `/api/providers/{id}/models` | Fetch and save model IDs for a provider. |
 | `GET`, `POST` | `/api/agents` | List or create agent profiles. |
-| `PATCH`, `DELETE` | `/api/agents/{id}` | Edit or delete a Yarn. Deleting it also removes its one-to-one chat and drops it from team rosters; existing team histories remain. |
+| `PATCH`, `DELETE` | `/api/agents/{id}` | Edit or delete an Agent. Deleting it also removes its one-to-one chat and drops it from team rosters; existing team histories remain. |
 | `GET`, `POST` | `/api/conversations` | Search/list conversations or create a conversation. Query `q` searches titles and message text. |
 | `GET`, `PATCH`, `DELETE` | `/api/conversations/{id}` | Read, update, or delete one conversation. The read response includes messages and, for team chats, team settings. |
-| `POST` | `/api/conversations/{id}/clear` | Clear a one-to-one Yarn chat while keeping its conversation and setup. Send `{"keep_shared_memory":true}` to preserve Loom's shared memory note (the default); `false` also clears that note for all Yarns. Local files stay on disk. |
+| `POST` | `/api/conversations/{id}/clear` | Clear a one-to-one Agent chat while keeping its conversation and setup. Send `{"keep_shared_memory":true}` to preserve Loom's shared memory note (the default); `false` also clears that note for all Agents. Local files stay on disk. |
 | `DELETE` | `/api/conversations/{id}/messages/{mid}` | Delete one message. |
 | `POST` | `/api/chat` | Submit a direct-agent turn and receive SSE events. |
 | `POST` | `/api/team-chat` | Submit a team turn and receive SSE events. |
@@ -35,7 +35,7 @@ The app serves the React interface and JSON API from the same Axum service. The 
 | `POST` | `/api/browser/open`, `/api/browser/navigate` | Open or navigate the visible Browser tab to a public HTTP(S) page or a loopback preview on this computer (`localhost`, `127.0.0.1`, or `::1`). Loom's own service port and private LAN addresses remain blocked. |
 | `POST` | `/api/browser/layout`, `/api/browser/history`, `/api/browser/close`, `/api/browser/open-external` | Position or hide the desktop child webview, navigate history, close the tab, or open its current page in the system browser. |
 | `GET` | `/api/browser/preview` | Read a short visible-text preview of the current page for a user handoff. |
-| `GET` | `/api/browser/handoffs` | List pending Yarn browser handoffs. |
+| `GET` | `/api/browser/handoffs` | List pending Agent browser handoffs. |
 | `POST` | `/api/browser/handoffs/{id}` | Resolve a browser handoff with `{ "action": "done|completed|skip|deny", "note": "optional" }`. |
 | `GET` | `/api/account/cloud` | Report cloud endpoint configuration status. |
 | `POST` | `/api/account/cloud/sync` | Placeholder; returns `501 Not Implemented`. |
@@ -50,7 +50,7 @@ The app serves the React interface and JSON API from the same Axum service. The 
 | `GET` | `/api/fs/home` | Return home, data, and current working-directory metadata for the file picker. |
 | `GET` | `/api/fs/list` | List a local directory. Optional query `path`. |
 | `GET` | `/api/fs/read` | Read a text file. Requires query `path`; optional `max_bytes` is capped at 2 MB. |
-| `GET`, `POST` | `/api/local-access/processes` | List managed background jobs, or start one with `{ "command": "...", "cwd": "optional path", "label": "optional label", "owner_agent_id": "optional enabled Yarn ID" }`. Desktop mode only; process start requires a same-origin Loom UI request. |
+| `GET`, `POST` | `/api/local-access/processes` | List managed background jobs, or start one with `{ "command": "...", "cwd": "optional path", "label": "optional label", "owner_agent_id": "optional enabled Agent ID" }`. Desktop mode only; process start requires a same-origin Loom UI request. |
 | `GET` | `/api/local-access/processes/{id}` | Read a job's retained output. Optional `offset` and `max_bytes` query values retrieve incremental output. |
 | `POST` | `/api/local-access/processes/{id}/stop` | Stop one managed job. Optional query `force=true` skips graceful termination. Desktop mode and same-origin Loom UI request required. |
 | `POST` | `/api/local-access/processes/stop-all` | Stop all managed jobs. Desktop mode and same-origin Loom UI request required. |
@@ -59,7 +59,7 @@ The app serves the React interface and JSON API from the same Axum service. The 
 
 ## Settings payload
 
-Managed processes are available only in desktop mode. Local Access tools in chat remain per-Yarn opt-in; a Yarn can inspect and stop only its own jobs. The Terminal drawer can inspect all jobs and start jobs for the user or for a Yarn with Local Access enabled.
+Managed processes are available only in desktop mode. Local Access tools in chat remain per-Agent opt-in; an Agent can inspect and stop only its own jobs. The Terminal drawer can inspect all jobs and start jobs for the user or for an Agent with Local Access enabled.
 
 `POST /api/settings` accepts a JSON object with any subset of:
 
@@ -78,15 +78,15 @@ Managed processes are available only in desktop mode. Local Access tools in chat
 
 Temperature is clamped to `0..2`; response tokens are clamped to `64..65536`. Empty prompt/workspace strings clear those settings. An invalid default-agent ID returns a `400` error. `link_open_mode` accepts `external` (the default) or `in_app`; it selects the system browser or the Loom Browser tab in the desktop app.
 
-## Yarn payload
+## Agent payload
 
-`POST /api/agents` and `PATCH /api/agents/{id}` accept an optional `disabled_skill_ids` array. Each entry is a built-in or installed skill ID that should be left out of that Yarn's request context. An omitted field leaves the current list unchanged; an empty array enables every skill that uses the standard availability setting. Loom trims, de-duplicates, and limits the list. `GET /api/agents` returns the field for each Yarn. These endpoints also accept and return `local_access_enabled`, a separate boolean that defaults to `false` and controls Local Access tools for that Yarn.
+`POST /api/agents` and `PATCH /api/agents/{id}` accept an optional `disabled_skill_ids` array. Each entry is a built-in or installed skill ID that should be left out of that Agent's request context. An omitted field leaves the current list unchanged; an empty array enables every skill that uses the standard availability setting. Loom trims, de-duplicates, and limits the list. `GET /api/agents` returns the field for each Agent. These endpoints also accept and return `local_access_enabled`, a separate boolean that defaults to `false` and controls Local Access tools for that Agent.
 
 ## Chat streaming
 
 Send JSON to `/api/chat` or `/api/team-chat` with the content, optional conversation ID, selected agent/team IDs, and optional attachment references. The response is `text/event-stream`; each `data:` line contains one JSON event. The UI parses events until the stream ends.
 
-Common event types are `start`, `delta`, `reasoning`, `done`, and `error`. Team events also describe contributions, routing, handoffs, and lead synthesis. MCP-enabled turns may emit `mcp_approval_required`, `mcp_tool_activity`, or `mcp_unavailable`. Respond to an approval request using the route above; each decision request expires after five minutes. An eligible request may grant a capability for the current Yarn reply when `allow_for_task` is true. Clients can also poll `GET /api/mcp/approvals` to recover pending requests if they miss the stream event. Event payloads are implementation-facing and may grow; clients should branch on `type` and ignore unknown fields.
+Common event types are `start`, `delta`, `reasoning`, `done`, and `error`. Team events also describe contributions, routing, handoffs, and lead synthesis. MCP-enabled turns may emit `mcp_approval_required`, `mcp_tool_activity`, or `mcp_unavailable`. Respond to an approval request using the route above; each decision request expires after five minutes. An eligible request may grant a capability for the current Agent reply when `allow_for_task` is true. Clients can also poll `GET /api/mcp/approvals` to recover pending requests if they miss the stream event. Event payloads are implementation-facing and may grow; clients should branch on `type` and ignore unknown fields.
 
 ## Access note
 

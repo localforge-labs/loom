@@ -45,6 +45,15 @@ pub struct MemoryRecord {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MemoryEntry {
+    pub scope: String,
+    pub conversation_id: String,
+    pub conversation_title: Option<String>,
+    pub content: String,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Message {
     pub id: String,
     pub conversation_id: String,
@@ -168,7 +177,7 @@ fn open_database(path: PathBuf) -> anyhow::Result<Connection> {
     Ok(conn)
 }
 
-/// Move chats created for the reserved Megathread Yarn into its private store.
+/// Move chats created for the reserved Megathread Agent into its private store.
 /// Older Loom builds only read `chats.db`, so removing these rows there keeps
 /// the dedicated pet and its transcript out of their normal chat list.
 pub fn isolate_megathread_conversations(
@@ -485,6 +494,39 @@ pub fn put_memory(
     })
 }
 
+pub fn list_memories(conn: &Connection) -> rusqlite::Result<Vec<MemoryEntry>> {
+    let mut stmt = conn.prepare(
+        "SELECT m.scope, m.conversation_id, c.title, m.content, m.updated_at
+         FROM agent_memories m
+         LEFT JOIN conversations c ON m.scope = 'team_chat' AND c.id = m.conversation_id
+         WHERE m.scope IN ('global', 'team_chat')
+         ORDER BY CASE m.scope WHEN 'global' THEN 0 ELSE 1 END, m.updated_at DESC",
+    )?;
+    let memories = stmt
+        .query_map([], |row| {
+            Ok(MemoryEntry {
+                scope: row.get(0)?,
+                conversation_id: row.get(1)?,
+                conversation_title: row.get(2)?,
+                content: row.get(3)?,
+                updated_at: row.get(4)?,
+            })
+        })?
+        .collect();
+    memories
+}
+
+pub fn delete_memory(
+    conn: &Connection,
+    scope: &str,
+    conversation_id: &str,
+) -> rusqlite::Result<bool> {
+    Ok(conn.execute(
+        "DELETE FROM agent_memories WHERE scope = ?1 AND conversation_id = ?2",
+        params![scope, conversation_id],
+    )? > 0)
+}
+
 pub fn messages(conn: &Connection, conversation_id: &str) -> rusqlite::Result<Vec<Message>> {
     let mut stmt = conn.prepare(
         "SELECT id, conversation_id, role, content, created_at, meta FROM messages
@@ -599,7 +641,7 @@ mod tests {
              CREATE TABLE team_runs (conversation_id TEXT NOT NULL);
              CREATE TABLE team_chat_settings (conversation_id TEXT PRIMARY KEY, icon TEXT, color TEXT);
              INSERT INTO conversations(id, title, created_at, updated_at)
-                VALUES('chat-1', 'A Yarn', 1, 3);
+                VALUES('chat-1', 'A Agent', 1, 3);
              INSERT INTO messages(id, conversation_id, role, content, created_at) VALUES
                 ('user-1', 'chat-1', 'user', 'Question', 1),
                 ('reply-1', 'chat-1', 'assistant', 'Earlier answer', 2),

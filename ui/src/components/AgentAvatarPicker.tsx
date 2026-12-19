@@ -1,4 +1,4 @@
-import { Check } from "lucide-react";
+import { Check } from "@/components/ui/icons";
 import AgentAvatar from "./AgentAvatar";
 import {
   AGENT_AVATAR_STYLES,
@@ -37,26 +37,26 @@ export default function AgentAvatarPicker({
 
   return (
     <section
-      aria-label="Yarn face"
+      aria-label="Agent face"
       className="grid gap-4 rounded-xl border border-border bg-muted/20 p-3 sm:grid-cols-[112px_minmax(0,1fr)]"
       style={compact ? { gridTemplateColumns: "76px minmax(0, 1fr)" } : undefined}
     >
       <div className="flex flex-col items-center justify-center rounded-lg bg-gradient-to-br from-primary/10 via-accent/20 to-secondary/60 py-2">
         <AgentAvatar
-          name={name || "New Yarn"}
+          name={name || "New Agent"}
           color={color}
           avatarStyle={selectedStyle}
           size={compact ? 66 : 100}
           className="drop-shadow-[0_5px_9px_rgba(0,0,0,0.24)]"
         />
         <span className="mt-1.5 max-w-full truncate text-xs font-medium text-muted-foreground">
-          {name.trim() || "New Yarn"}
+          {name.trim() || "New Agent"}
         </span>
       </div>
 
       <div className="min-w-0 space-y-3">
         <fieldset className="space-y-1.5">
-          <legend className="text-xs font-medium text-muted-foreground">Yarn color</legend>
+          <legend className="text-xs font-medium text-muted-foreground">Agent color</legend>
           <div className="flex flex-wrap gap-1.5">
             {YARN_COLORS.map((option) => {
               const selected = color === option.value;
@@ -65,7 +65,7 @@ export default function AgentAvatarPicker({
                   key={option.value}
                   type="button"
                   onClick={() => onColorChange(option.value)}
-                  aria-label={`Choose ${option.name} yarn`}
+                  aria-label={`Choose ${option.name} avatar color`}
                   aria-pressed={selected}
                   title={option.name}
                   className={`flex size-6 items-center justify-center rounded-full border border-foreground/15 transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
@@ -78,11 +78,11 @@ export default function AgentAvatarPicker({
               );
             })}
           </div>
-          <p className="text-[11px] text-muted-foreground">{getYarnColorName(color)} wool</p>
+          <p className="text-[11px] text-muted-foreground">{getYarnColorName(color)} color</p>
         </fieldset>
 
         <fieldset className="space-y-1.5">
-          <legend className="text-xs font-medium text-muted-foreground">Yarn look</legend>
+          <legend className="text-xs font-medium text-muted-foreground">Agent look</legend>
           <div className={`grid gap-1.5 ${includeMegathreadStyle ? "grid-cols-5" : "grid-cols-4"}`}>
             {styles.map((option) => {
               const selected = selectedStyle === option.id;
@@ -91,7 +91,7 @@ export default function AgentAvatarPicker({
                   key={option.id}
                   type="button"
                   onClick={() => onAvatarStyleChange(option.id)}
-                  aria-label={`Choose ${option.name} yarn shape`}
+                  aria-label={`Choose ${option.name} avatar style`}
                   aria-pressed={selected}
                   title={option.name}
                   className={`relative flex min-w-0 items-center justify-center rounded-lg border px-1 py-1 transition-colors hover:bg-accent/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
@@ -99,7 +99,7 @@ export default function AgentAvatarPicker({
                   }`}
                 >
                   <AgentAvatar
-                    name={name || "New Yarn"}
+                    name={name || "New Agent"}
                     color={color}
                     avatarStyle={option.id}
                     size={compact ? 34 : 42}

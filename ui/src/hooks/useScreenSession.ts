@@ -112,7 +112,7 @@ export function useScreenSession({
 
   const start = useCallback(async (conversationIdOverride?: string | null, desktopControl = false) => {
     if (agentIds.length === 0) {
-      setError("Choose a Yarn before starting screen sharing.");
+      setError("Choose an Agent before starting screen sharing.");
       return;
     }
     setBusy(true);

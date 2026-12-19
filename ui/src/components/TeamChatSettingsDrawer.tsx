@@ -17,7 +17,7 @@ import {
   Workflow,
   X,
   type LucideIcon,
-} from "lucide-react";
+} from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -35,7 +35,7 @@ import AgentIdentity from "./AgentIdentity";
 
 export const TEAM_CHAT_ICONS: { id: string; label: string; icon: LucideIcon }[] = [
   { id: "users", label: "Team", icon: Users },
-  { id: "bot", label: "Yarns", icon: Bot },
+  { id: "bot", label: "Agents", icon: Bot },
   { id: "sparkles", label: "Creative", icon: Sparkles },
   { id: "workflow", label: "Workflow", icon: Workflow },
   { id: "messages", label: "Discussion", icon: MessagesSquare },
@@ -133,7 +133,7 @@ export default function TeamChatSettingsDrawer({
   return (
     <aside
       aria-label="Team chat settings"
-      className="flex w-[280px] max-w-[36vw] min-w-0 shrink-0 flex-col overflow-hidden border-l border-border bg-background"
+      className="loom-agent-settings-panel flex min-w-0 shrink-0 flex-col overflow-hidden bg-background"
     >
       <div className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-3">
         <TeamChatIcon name={icon} color={color} size={16} />
@@ -217,7 +217,7 @@ export default function TeamChatSettingsDrawer({
         <fieldset className="min-w-0 space-y-2 py-4">
           <legend className="text-sm font-medium">Team roster</legend>
           <p className="text-xs text-muted-foreground">
-          Choose up to four Yarns for this team.
+          Choose up to four Agents for this team.
           </p>
           <div className="min-w-0 space-y-1">
             {agents.map((agent) => {
@@ -250,7 +250,7 @@ export default function TeamChatSettingsDrawer({
 
         <section className="min-w-0 space-y-2 py-4">
           <div className="space-y-1">
-            <Label htmlFor="team-lead-agent">Lead Yarn</Label>
+            <Label htmlFor="team-lead-agent">Lead Agent</Label>
             <p className="text-xs text-muted-foreground">
               The lead coordinates the team and combines the response.
             </p>
@@ -287,7 +287,7 @@ export default function TeamChatSettingsDrawer({
             id="team-instructions"
             value={instructions}
             onChange={(event) => onInstructionsChange(event.target.value)}
-            placeholder="Add standing guidance for every Yarn in this team…"
+            placeholder="Add standing guidance for every Agent in this team…"
             rows={9}
           />
           <p className="text-xs text-muted-foreground">

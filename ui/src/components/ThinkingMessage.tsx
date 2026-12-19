@@ -14,7 +14,7 @@ const MESSAGES = {
   review: [
     "Passing the tiny clipboard around…",
     "Comparing notes before anyone gets dramatic…",
-    "Checking that every Yarn brought an idea…",
+    "Checking that every Agent brought an idea…",
   ],
   merge: [
     "Tying the best bits together…",

@@ -2,7 +2,7 @@
 //!
 //! Loom hosts the browser as a child webview of its main window. The React
 //! interface owns the surrounding tab, toolbar, and approval cards; this
-//! module owns the native webview and the tools a Yarn may call. The child
+//! module owns the native webview and the tools a Agent may call. The child
 //! webview has no Tauri command permissions, so page content cannot reach
 //! Loom's local API even if a page tries to invoke it.
 
@@ -22,6 +22,7 @@ pub const BROWSER_WEBVIEW_LABEL: &str = "loom-browser";
 pub const BROWSER_HANDOFF_TIMEOUT_SECS: u64 = 600;
 
 pub const OPEN_TOOL: &str = "loom_browser_open";
+pub const SYSTEM_OPEN_TOOL: &str = "loom_system_browser_open";
 pub const NAVIGATE_TOOL: &str = "loom_browser_navigate";
 pub const SNAPSHOT_TOOL: &str = "loom_browser_snapshot";
 pub const CLICK_TOOL: &str = "loom_browser_click";
@@ -682,6 +683,7 @@ pub fn is_tool(name: &str) -> bool {
     matches!(
         name,
         OPEN_TOOL
+            | SYSTEM_OPEN_TOOL
             | NAVIGATE_TOOL
             | SNAPSHOT_TOOL
             | CLICK_TOOL
@@ -696,7 +698,7 @@ pub fn is_tool(name: &str) -> bool {
 pub fn is_read_only(name: &str) -> bool {
     matches!(
         name,
-        OPEN_TOOL | NAVIGATE_TOOL | SNAPSHOT_TOOL | SCROLL_TOOL
+        OPEN_TOOL | SYSTEM_OPEN_TOOL | NAVIGATE_TOOL | SNAPSHOT_TOOL | SCROLL_TOOL
     )
 }
 
@@ -707,6 +709,7 @@ pub fn runs_without_balanced_approval(name: &str) -> bool {
 pub fn tool_description(name: &str) -> Option<&'static str> {
     match name {
         OPEN_TOOL => Some("Open a public web page or a loopback local preview (localhost, 127.0.0.1, or ::1) in Loom's visible browser tab. Private LAN addresses and Loom's own port are blocked. The user can watch and take over. Use this before interacting with a site or a local dev server."),
+        SYSTEM_OPEN_TOOL => Some("Open a public web page in the computer's default system browser. Use this only when the user asks for the external, default, or system browser, or names a system browser app. This opens a new system-browser page; it is not Loom Browser. If opening fails, report the failure instead of silently switching to Loom Browser."),
         NAVIGATE_TOOL => Some("Navigate the current Loom browser tab to a public web address or a loopback local preview. Private LAN addresses and Loom's own port are blocked."),
         SNAPSHOT_TOOL => Some("Read the current browser tab's URL, title, visible text, and interactive elements. Elements get stable ref numbers for click and type. This is read-only and does not change the page."),
         CLICK_TOOL => Some("Click an interactive element in the browser tab by its ref number from the latest snapshot."),
@@ -736,6 +739,7 @@ pub fn tool_definitions() -> Vec<Value> {
                 }
             }
         }),
+        system_open_tool_definition(),
         json!({
             "type": "function",
             "function": {
@@ -848,6 +852,24 @@ pub fn tool_definitions() -> Vec<Value> {
     ]
 }
 
+pub fn system_open_tool_definition() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": SYSTEM_OPEN_TOOL,
+            "description": tool_description(SYSTEM_OPEN_TOOL),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "url": { "type": "string", "description": "HTTP or HTTPS address to open in the computer's default system browser." }
+                },
+                "required": ["url"],
+                "additionalProperties": false
+            }
+        }
+    })
+}
+
 pub async fn execute(
     state: &Arc<crate::AppState>,
     name: &str,
@@ -859,6 +881,11 @@ pub async fn execute(
             let url = required_string(arguments, "url")?;
             let tab = blocking(move || bridge.open(&url, true)).await??;
             Ok(json!({ "opened": true, "tab": tab }))
+        }
+        SYSTEM_OPEN_TOOL => {
+            let url = required_string(arguments, "url")?;
+            blocking(move || bridge.open_in_system_browser(&url)).await??;
+            Ok(json!({ "opened": true, "browser": "system" }))
         }
         NAVIGATE_TOOL => {
             let url = required_string(arguments, "url")?;

@@ -31,7 +31,7 @@ This association is descriptive. A skill can explain when an interaction is usef
 
 ## External skill boundary
 
-Imported skills are arbitrary Markdown and metadata. Today Loom appends the instructions of skills enabled for that Yarn to each of its requests; it does not execute included code. Their text and metadata must therefore remain untrusted, even if a skill claims a host interaction identifier. Loom currently does not use imported-skill metadata to create prompts or add controls; unknown identifiers have no effect. No skill metadata changes tool availability or approval mode.
+Imported skills are arbitrary Markdown and metadata. Today Loom appends the instructions of skills enabled for that Agent to each of its requests; it does not execute included code. Their text and metadata must therefore remain untrusted, even if a skill claims a host interaction identifier. Loom currently does not use imported-skill metadata to create prompts or add controls; unknown identifiers have no effect. No skill metadata changes tool availability or approval mode.
 
 If Loom later supports skills that request interactions dynamically, the request should use a small, versioned schema with an allowlisted interaction type and validated fields. Permission decisions, sensitive input, external sends, payments, and destructive actions must stay in host-owned flows. The skill can supply context for the prompt, never the authority to perform it.
 

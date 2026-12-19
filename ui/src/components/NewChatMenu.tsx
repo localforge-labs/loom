@@ -1,4 +1,4 @@
-import { MessageSquare, Plus, Users } from "lucide-react";
+import { MessageSquare, Plus, Users } from "@/components/ui/icons";
 import { Button } from "./ui/button";
 import {
   DropdownMenu,
@@ -45,7 +45,7 @@ export default function NewChatMenu({
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={onCreateYarn}>
           <Plus />
-          Create a Yarn
+          Create an Agent
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Empty,
@@ -20,7 +21,9 @@ import {
   Check,
   ExternalLink,
   FileText,
+  Globe2,
   Loader2,
+  MessageSquareText,
   Monitor,
   Palette,
   Pencil,
@@ -36,9 +39,9 @@ import {
   Upload,
   UsersRound,
   type LucideIcon,
-} from "lucide-react";
+} from "@/components/ui/icons";
 import { Switch } from "@/components/ui/switch";
-import { Agent, api, GitHubDevice, GitHubRepo, IntegrationStatus, SkillSummary } from "../api";
+import { Agent, api, ExternalIntegrationName, ExternalIntegrationSearch, ExternalIntegrationStatus, GitHubRepo, IntegrationStatus, SkillSummary } from "../api";
 import AgentAvatar from "./AgentAvatar";
 import AgentAvatarPicker from "./AgentAvatarPicker";
 import DirectoryItemCard from "./DirectoryItemCard";
@@ -53,11 +56,252 @@ type SkillDraft = {
   metadata: Record<string, string>;
 };
 
+const EXTERNAL_INTEGRATIONS: Record<ExternalIntegrationName, {
+  name: string;
+  summary: string;
+  permissions: string;
+  tokenLabel: string;
+  placeholder: string;
+  helpUrl: string;
+  helpLabel: string;
+}> = {
+  notion: {
+    name: "Notion",
+    summary: "Find pages in a workspace shared with your Notion integration.",
+    permissions: "Create an internal integration with read content access, then share the pages or parent pages you want Loom to search. Loom only searches and reads matching page details.",
+    tokenLabel: "Internal integration secret",
+    placeholder: "ntn_… or secret_…",
+    helpUrl: "https://www.notion.so/profile/integrations",
+    helpLabel: "Manage Notion integrations",
+  },
+  linear: {
+    name: "Linear",
+    summary: "Search issues and use Linear's provider MCP tools from your Agents.",
+    permissions: "Create a Linear API key for your account. Loom uses it for issue search and to discover tools from Linear's official MCP server. The key inherits your account permissions; Loom asks before any remote change.",
+    tokenLabel: "Linear API key",
+    placeholder: "lin_api_…",
+    helpUrl: "https://linear.app/settings/api",
+    helpLabel: "Manage Linear API keys",
+  },
+  slack: {
+    name: "Slack",
+    summary: "Search messages available to your Slack account.",
+    permissions: "Use a Slack user token with the search:read scope. Loom searches messages only; message visibility follows your Slack account and workspace policies.",
+    tokenLabel: "Slack user token",
+    placeholder: "xoxp-…",
+    helpUrl: "https://api.slack.com/apps",
+    helpLabel: "Manage Slack apps and tokens",
+  },
+};
+
+const EXTERNAL_INTEGRATION_ICON_TONES: Record<ExternalIntegrationName, string> = {
+  notion: "bg-white text-black dark:bg-white dark:text-black",
+  linear: "bg-[#5E6AD2] text-white",
+  slack: "bg-white text-[#611f69] dark:bg-white",
+};
+
+function ExternalIntegrationIcon({ service, className = "size-11" }: { service: ExternalIntegrationName; className?: string }) {
+  return (
+    <span className={`grid shrink-0 place-items-center rounded-2xl border border-border/40 shadow-sm ${className} ${EXTERNAL_INTEGRATION_ICON_TONES[service]}`}>
+      <ExternalIntegrationMark service={service} />
+    </span>
+  );
+}
+
+function ExternalIntegrationMark({ service }: { service: ExternalIntegrationName }) {
+  // Embedded Simple Icons brand marks keep the cards crisp and available offline.
+  return (
+    <svg viewBox="0 0 24 24" className="size-5" role="img" aria-label={`${EXTERNAL_INTEGRATIONS[service].name} logo`}>
+      {service === "notion" && <path fill="currentColor" d="M4.459 4.208c.746.606 1.026.56 2.428.466l13.215-.793c.28 0 .047-.28-.046-.326L17.86 1.968c-.42-.326-.981-.7-2.055-.607L3.01 2.295c-.466.046-.56.28-.374.466zm.793 3.08v13.904c0 .747.373 1.027 1.214.98l14.523-.84c.841-.046.935-.56.935-1.167V6.354c0-.606-.233-.933-.748-.887l-15.177.887c-.56.047-.747.327-.747.933zm14.337.745c.093.42 0 .84-.42.888l-.7.14v10.264c-.608.327-1.168.514-1.635.514-.748 0-.935-.234-1.495-.933l-4.577-7.186v6.952L12.21 19s0 .84-1.168.84l-3.222.186c-.093-.186 0-.653.327-.746l.84-.233V9.854L7.822 9.76c-.094-.42.14-1.026.793-1.073l3.456-.233 4.764 7.279v-6.44l-1.215-.139c-.093-.514.28-.887.747-.933zM1.936 1.035l13.31-.98c1.634-.14 2.055-.047 3.082.7l4.249 2.986c.7.513.934.653.934 1.213v16.378c0 1.026-.373 1.634-1.68 1.726l-15.458.934c-.98.047-1.448-.093-1.962-.747l-3.129-4.06c-.56-.747-.793-1.306-.793-1.96V2.667c0-.839.374-1.54 1.447-1.632z" />}
+      {service === "linear" && <path fill="currentColor" d="M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z" />}
+      {service === "slack" && <path fill="currentColor" d="M5.042 15.165a2.528 2.528 0 0 1-2.52 2.523A2.528 2.528 0 0 1 0 15.165a2.527 2.527 0 0 1 2.522-2.52h2.52v2.52zM6.313 15.165a2.527 2.527 0 0 1 2.521-2.52 2.527 2.527 0 0 1 2.521 2.52v6.313A2.528 2.528 0 0 1 8.834 24a2.528 2.528 0 0 1-2.521-2.522v-6.313zM8.834 5.042a2.528 2.528 0 0 1-2.521-2.52A2.528 2.528 0 0 1 8.834 0a2.528 2.528 0 0 1 2.521 2.522v2.52H8.834zM8.834 6.313a2.528 2.528 0 0 1 2.521 2.521 2.528 2.528 0 0 1-2.521 2.521H2.522A2.528 2.528 0 0 1 0 8.834a2.528 2.528 0 0 1 2.522-2.521h6.312zM18.956 8.834a2.528 2.528 0 0 1 2.522-2.521A2.528 2.528 0 0 1 24 8.834a2.528 2.528 0 0 1-2.522 2.521h-2.522V8.834zM17.688 8.834a2.528 2.528 0 0 1-2.523 2.521 2.527 2.527 0 0 1-2.52-2.521V2.522A2.527 2.527 0 0 1 15.165 0a2.528 2.528 0 0 1 2.523 2.522v6.312zM15.165 18.956a2.528 2.528 0 0 1 2.523 2.522A2.528 2.528 0 0 1 15.165 24a2.527 2.527 0 0 1-2.52-2.522v-2.522h2.52zM15.165 17.688a2.527 2.527 0 0 1-2.52-2.523 2.526 2.526 0 0 1 2.52-2.52h6.313A2.527 2.527 0 0 1 24 15.165a2.528 2.528 0 0 1-2.522 2.523h-6.313z" />}
+    </svg>
+  );
+}
+
+function toIntegrationResults(service: ExternalIntegrationName, response: ExternalIntegrationSearch) {
+  if (service === "notion") return (response.results || []).map((item) => ({
+    id: item.id || item.url || item.title || "notion-page",
+    title: item.title || "Untitled page",
+    subtitle: item.last_edited_time ? `Edited ${new Date(item.last_edited_time).toLocaleDateString()}` : "Notion page",
+    url: item.url,
+  }));
+  if (service === "linear") return (response.issues || []).map((item) => ({
+    id: item.identifier || item.url || item.title || "linear-issue",
+    title: [item.identifier, item.title].filter(Boolean).join(" · ") || "Untitled issue",
+    subtitle: [item.state?.name, item.assignee?.name, item.team?.name].filter(Boolean).join(" · ") || item.description || "Linear issue",
+    url: item.url,
+  }));
+  return (response.messages || []).map((item) => ({
+    id: item.ts || item.permalink || item.text || "slack-message",
+    title: item.text || "Slack message",
+    subtitle: [item.channel?.name && `#${item.channel.name}`, item.user_name].filter(Boolean).join(" · ") || "Slack message",
+    url: item.permalink,
+  }));
+}
+
+function ExternalIntegrationDetail({ service }: { service: ExternalIntegrationName }) {
+  const definition = EXTERNAL_INTEGRATIONS[service];
+  const [status, setStatus] = useState<ExternalIntegrationStatus | null>(null);
+  const [token, setToken] = useState("");
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<ReturnType<typeof toIntegrationResults>>([]);
+  const [hasSearched, setHasSearched] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const refresh = async () => {
+    setLoading(true);
+    try {
+      setStatus(await api.externalIntegrationStatus(service));
+    } catch (cause: any) {
+      setError(cause.message || `Could not load ${definition.name} status.`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { void refresh(); }, [service]);
+
+  const connect = async () => {
+    if (!token.trim() || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      setStatus(await api.connectExternalIntegration(service, token.trim()));
+      setToken("");
+      setResults([]);
+      setHasSearched(false);
+    } catch (cause: any) {
+      setError(cause.message || `Could not connect ${definition.name}.`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const disconnect = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await api.disconnectExternalIntegration(service);
+      setStatus({ connected: false, account: null });
+      setResults([]);
+      setHasSearched(false);
+    } catch (cause: any) {
+      setError(cause.message || `Could not disconnect ${definition.name}.`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const search = async () => {
+    if (!query.trim() || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await api.searchExternalIntegration(service, query.trim());
+      setResults(toIntegrationResults(service, response));
+      setHasSearched(true);
+    } catch (cause: any) {
+      setError(cause.message || `Could not search ${definition.name}.`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <div className="flex items-center gap-3">
+          <ExternalIntegrationIcon service={service} />
+          <h2 className="text-2xl font-semibold">{definition.name}</h2>
+        </div>
+        <p className="mt-2 text-sm text-muted-foreground">{definition.summary}</p>
+      </div>
+      {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+      <Card size="sm">
+        <CardHeader>
+          <CardTitle>Access</CardTitle>
+          <CardDescription>{definition.permissions}</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {loading ? (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="animate-spin" /> Checking connection…</div>
+          ) : status?.connected ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="text-sm text-muted-foreground">{status.account || "Connected"}</div>
+              <Button variant="outline" onClick={() => void disconnect()} disabled={busy}>
+                {busy ? <Loader2 className="animate-spin" /> : <Unplug />} Disconnect
+              </Button>
+            </div>
+          ) : (
+            <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void connect(); }}>
+              <label htmlFor={`${service}-integration-token`} className="text-sm font-medium">{definition.tokenLabel}</label>
+              <Input
+                id={`${service}-integration-token`}
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                value={token}
+                onChange={(event) => setToken(event.target.value)}
+                placeholder={definition.placeholder}
+                disabled={busy}
+              />
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <a className="inline-flex items-center gap-1 text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground" href={definition.helpUrl} target="_blank" rel="noreferrer">
+                  {definition.helpLabel} <ExternalLink className="size-3.5" />
+                </a>
+                <Button type="submit" disabled={!token.trim() || busy}>
+                  {busy ? <Loader2 className="animate-spin" /> : <ShieldCheck />} Connect
+                </Button>
+              </div>
+            </form>
+          )}
+        </CardContent>
+      </Card>
+
+      {status?.connected && (
+        <Card size="sm">
+          <CardHeader>
+            <CardTitle>Search {definition.name}</CardTitle>
+            <CardDescription>Search is read-only. Results open in the source service.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); void search(); }}>
+              <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={`Search ${definition.name}…`} aria-label={`Search ${definition.name}`} />
+              <Button type="submit" disabled={!query.trim() || busy}>
+                {busy ? <Loader2 className="animate-spin" /> : <Search />} Search
+              </Button>
+            </form>
+            {results.length > 0 ? (
+              <div className="divide-y divide-border/60 rounded-xl border border-border/60">
+                {results.map((result) => (
+                  <a key={result.id} href={result.url || undefined} target="_blank" rel="noreferrer" className="flex items-start gap-3 px-3 py-3 first:rounded-t-xl last:rounded-b-xl hover:bg-muted/50">
+                    <FileText className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block whitespace-pre-wrap break-words text-sm font-medium">{result.title}</span>
+                      {result.subtitle && <span className="mt-1 block truncate text-xs text-muted-foreground">{result.subtitle}</span>}
+                    </span>
+                    {result.url && <ExternalLink className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
+                  </a>
+                ))}
+              </div>
+            ) : hasSearched && !busy ? (
+              <p className="text-sm text-muted-foreground">No matching results.</p>
+            ) : null}
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}
+
 const MEGATHREAD_AGENT_ID = "loom-megathread";
 const MEGATHREAD_REQUIRED_SKILLS = new Set(["mcp-integrations-tool-use", "browser-control"]);
 const MEGATHREAD_FALLBACK: Agent = {
   id: MEGATHREAD_AGENT_ID,
-  name: "Megathread",
+  name: "Loom Assistant",
   provider_id: "",
   provider_name: "Not configured",
   model: "",
@@ -79,7 +323,7 @@ function specialAgentSummary(agent: Agent): string {
 function GitHubLogo({ className = "size-5" }: { className?: string }) {
   return (
     <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className={className}>
-      <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.09 3.29 9.4 7.86 10.93.58.1.79-.25.79-.56v-2.03c-3.2.7-3.87-1.36-3.87-1.36-.53-1.33-1.3-1.68-1.3-1.68-1.06-.72.08-.71.08-.71 1.18.08 1.8 1.21 1.8 1.21 1.04 1.78 2.73 1.27 3.4.97.1-.76.4-1.27.72-1.57-2.55-.29-5.23-1.28-5.23-5.69 0-1.26.45-2.29 1.2-3.1-.12-.3-.52-1.47.11-3.06 0 0 .98-.31 3.2 1.18a11.1 11.1 0 0 1 5.83 0c2.22-1.5 3.2-1.18 3.2-1.18.64 1.59.24 2.76.12 3.06.75.81 1.2 1.84 1.2 3.1 0 4.42-2.68 5.39-5.24 5.68.41.36.77 1.07.77 2.16v3.2c0 .31.21.67.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z" />
+      <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22v3.286c0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
     </svg>
   );
 }
@@ -354,23 +598,23 @@ function SkillDetailContent({
         <CardHeader>
           <CardTitle>Availability</CardTitle>
           <CardDescription>
-            Choose which Yarns can use this {skill.built_in ? "built-in" : "installed"} skill. Changes apply to the next reply.
+            Choose which Agents can use this {skill.built_in ? "built-in" : "installed"} skill. Changes apply to the next reply.
           </CardDescription>
         </CardHeader>
         <CardContent>
           {skill.id === "internet-access" && (
             <p className="mb-4 rounded-lg border border-border/70 bg-muted/35 px-3 py-2.5 text-sm text-muted-foreground">
-              Enabled Yarns can search the public web and read public webpages. Search queries go to DuckDuckGo, and page requests contact the destination site. In Balanced and Manual modes, the approval card can grant Internet access for the current Yarn reply only.
+              Enabled Agents can search the public web and read public webpages. Search queries go to DuckDuckGo, and page requests contact the destination site. In Balanced and Manual modes, the approval card can grant Internet access for the current Agent reply only.
             </p>
           )}
           {skill.id === "local-access" && (
             <p className="mb-4 rounded-lg border border-border/70 bg-muted/35 px-3 py-2.5 text-sm text-muted-foreground">
-              Enable this host capability per Yarn. It allows file and command access with your desktop account’s permissions, starting from the conversation’s project folder. Megathread enables it by default during setup and runs ordinary local work without per-call prompts in every approval mode; you can switch it off in Megathread’s details. Other Yarns follow their approval mode. Destructive, sensitive, and external side effects still require approval. Loom exposes only basic OS details, not desktop control. Headless mode does not offer local access.
+              Enable this host capability per Agent. It allows file and command access with your desktop account’s permissions, starting from the conversation’s project folder. Loom Assistant enables it by default during setup and runs ordinary local work without per-call prompts in every approval mode; you can switch it off in Loom Assistant’s details. Other Agents follow their approval mode. Destructive, sensitive, and external side effects still require approval. Loom exposes only basic OS details, not desktop control. Headless mode does not offer local access.
             </p>
           )}
           {agentsLoading ? (
             <div className="flex items-center gap-2 py-2 text-sm text-muted-foreground">
-              <Loader2 className="size-4 animate-spin" /> Loading Yarns…
+              <Loader2 className="size-4 animate-spin" /> Loading Agents…
             </div>
           ) : (
             <div className="space-y-3">
@@ -381,12 +625,12 @@ function SkillDetailContent({
               )}
               {!agents.length ? (
                 <p className="text-sm text-muted-foreground">
-                  No Yarns yet. Create one in Providers &amp; Yarns to control skill availability.
+                  No Agents yet. Create one in Providers &amp; Agents to control skill availability.
                 </p>
               ) : (
                 <>
                   <p className="text-xs text-muted-foreground" aria-live="polite">
-                    {enabledAgentCount} of {agents.length} {agents.length === 1 ? "Yarn" : "Yarns"} can use this skill.
+                    {enabledAgentCount} of {agents.length} {agents.length === 1 ? "Agent" : "Agents"} can use this skill.
                   </p>
                   <div className="divide-y divide-border overflow-hidden rounded-lg border border-border">
                     {agents.map((agent) => {
@@ -405,12 +649,9 @@ function SkillDetailContent({
                           />
                           <div className="min-w-0 flex-1">
                             <div className="truncate text-sm font-medium">{agent.name}</div>
-                            <div className="truncate text-xs text-muted-foreground">
-                              {[agent.provider_name, agent.model].filter(Boolean).join(" · ")}
-                            </div>
                             {required && (
                               <p className="mt-1 text-xs text-muted-foreground">
-                                Required for Megathread’s safe tool use, so it cannot be turned off.
+                                Required for Loom Assistant’s safe tool use, so it cannot be turned off.
                               </p>
                             )}
                           </div>
@@ -423,7 +664,7 @@ function SkillDetailContent({
                             disabled={saving || required}
                             onCheckedChange={(checked) => void onToggleAvailability(agent, checked)}
                             aria-label={`Use ${skill.name} for ${agent.name}`}
-                            title={required ? "Required for Megathread’s safe tool use" : undefined}
+                            title={required ? "Required for Loom Assistant’s safe tool use" : undefined}
                           />
                         </div>
                       );
@@ -443,7 +684,7 @@ function SkillDetailContent({
               <CardTitle>{editing ? "Edit Markdown file" : "Markdown preview"}</CardTitle>
               <CardDescription>
                 {editing
-                  ? "Changes are saved as a local override and included in the guidance of Yarns that have this skill enabled."
+                  ? "Changes are saved as a local override and included in the guidance of Agents that have this skill enabled."
                   : `Full skill instructions from ${skill.source}.`}
               </CardDescription>
             </div>
@@ -571,16 +812,19 @@ export default function IntegrationsPage({
   onToggleMegathreadPet: () => void;
 }) {
   const [activeTab, setActiveTab] = useState<"integrations" | "skills" | "agents">(() =>
-    routeHash === "#/integrations/agents" || routeHash.startsWith("#/integrations/agents/") ? "agents" : routeHash === "#/integrations/skills" ? "skills" : "integrations",
+    routeHash === "#/integrations/agents" || routeHash.startsWith("#/integrations/agents/") ? "agents" : routeHash === "#/integrations/skills" || routeHash.startsWith("#/integrations/skills/") ? "skills" : "integrations",
   );
   const [status, setStatus] = useState<IntegrationStatus | null>(null);
+  const [externalStatuses, setExternalStatuses] = useState<Record<ExternalIntegrationName, ExternalIntegrationStatus>>({
+    notion: { connected: false, account: null },
+    linear: { connected: false, account: null },
+    slack: { connected: false, account: null },
+  });
   const [repos, setRepos] = useState<GitHubRepo[]>([]);
   const [filter, setFilter] = useState("");
-  const [oauthConfigured, setOauthConfigured] = useState(false);
-  const [device, setDevice] = useState<GitHubDevice | null>(null);
   const [busy, setBusy] = useState(false);
+  const [accessToken, setAccessToken] = useState("");
   const [error, setError] = useState("");
-  const [oauthError, setOauthError] = useState("");
   const [skills, setSkills] = useState<SkillSummary[]>([]);
   const [skillsLoading, setSkillsLoading] = useState(true);
   const [skillsBusy, setSkillsBusy] = useState(false);
@@ -611,16 +855,21 @@ export default function IntegrationsPage({
   const specialAgentDetail = specialAgents.find((agent) => agent.id === specialAgentDetailId) || null;
   const specialAgentConfigured = agents.some((agent) => agent.id === specialAgentDetailId && agent.is_special);
   const githubDetailOpen = routeHash === "#/integrations/github";
-  const detailOpen = githubDetailOpen || !!skillDetailMatch || !!specialAgentDetailMatch;
+  const externalDetailMatch = routeHash.match(/^#\/integrations\/(notion|linear|slack)$/);
+  const externalDetailService = externalDetailMatch?.[1] as ExternalIntegrationName | undefined;
+  const detailOpen = githubDetailOpen || !!externalDetailService || !!skillDetailMatch || !!specialAgentDetailMatch;
   const detailBack = githubDetailOpen
     ? { label: "Integrations", href: "#/integrations" }
-    : skillDetailMatch
+    : externalDetailService
+      ? { label: "Integrations", href: "#/integrations" }
+      : skillDetailMatch
       ? { label: "Skills", href: "#/integrations/skills" }
-      : { label: "Special Yarns", href: "#/integrations/agents" };
+      : { label: "Special Agents", href: "#/integrations/agents" };
 
   useEffect(() => {
-    if (routeHash === "#/integrations/agents" || routeHash.startsWith("#/integrations/agents/")) setActiveTab("agents");
-    else if (routeHash === "#/integrations/skills") setActiveTab("skills");
+    if (/^#\/integrations\/(notion|linear|slack)$/.test(routeHash) || routeHash === "#/integrations/github") setActiveTab("integrations");
+    else if (routeHash === "#/integrations/agents" || routeHash.startsWith("#/integrations/agents/")) setActiveTab("agents");
+    else if (routeHash === "#/integrations/skills" || routeHash.startsWith("#/integrations/skills/")) setActiveTab("skills");
     else if (routeHash === "#/integrations") setActiveTab("integrations");
   }, [routeHash]);
 
@@ -642,18 +891,26 @@ export default function IntegrationsPage({
   useEffect(() => {
     const title = githubDetailOpen
       ? "GitHub"
+      : externalDetailService
+        ? EXTERNAL_INTEGRATIONS[externalDetailService].name
       : skillDetailMatch
         ? skillDetail?.name || "Skill details"
         : specialAgentDetailMatch
-          ? specialAgentDetail ? `${specialAgentDetail.name} settings` : "Megathread settings"
-        : activeTab === "skills" ? "Skills" : activeTab === "agents" ? "Yarns" : "Integrations";
+          ? specialAgentDetail ? `${specialAgentDetail.name} settings` : "Loom Assistant settings"
+        : activeTab === "skills" ? "Skills" : activeTab === "agents" ? "Agents" : "Integrations";
     onPageTitleChange(title);
-  }, [activeTab, githubDetailOpen, routeHash, skillDetail?.name, specialAgentDetail?.name, onPageTitleChange]);
+  }, [activeTab, externalDetailService, githubDetailOpen, routeHash, skillDetail?.name, specialAgentDetail?.name, onPageTitleChange]);
 
   const load = async () => {
     try {
-      const next = await api.githubStatus();
+      const [next, notionStatus, linearStatus, slackStatus] = await Promise.all([
+        api.githubStatus(),
+        api.externalIntegrationStatus("notion"),
+        api.externalIntegrationStatus("linear"),
+        api.externalIntegrationStatus("slack"),
+      ]);
       setStatus(next);
+      setExternalStatuses({ notion: notionStatus, linear: linearStatus, slack: slackStatus });
       if (next.connected) {
         const result = await api.githubRepositories();
         setRepos(result.repositories);
@@ -685,7 +942,7 @@ export default function IntegrationsPage({
       const result = await api.agents();
       setAgents(result.agents);
     } catch (e: any) {
-      setAgentsError(e.message || "Could not load Yarns.");
+      setAgentsError(e.message || "Could not load Agents.");
     } finally {
       setAgentsLoading(false);
     }
@@ -703,7 +960,7 @@ export default function IntegrationsPage({
         agent,
       ]);
     } catch (e: any) {
-      setSpecialSetupError(e.message || "Could not set up Megathread.");
+      setSpecialSetupError(e.message || "Could not set up Loom Assistant.");
     } finally {
       setSpecialSetupBusy(false);
     }
@@ -745,7 +1002,7 @@ export default function IntegrationsPage({
         ? { ...candidate, supports_images: enabled }
         : candidate));
     } catch (reason: any) {
-      setSpecialSetupError(reason?.message || "Could not update Megathread's image input setting.");
+      setSpecialSetupError(reason?.message || "Could not update Loom Assistant's image input setting.");
     } finally {
       setImageSupportBusy(false);
     }
@@ -760,7 +1017,7 @@ export default function IntegrationsPage({
         ? { ...candidate, local_access_enabled: enabled }
         : candidate));
     } catch (reason: any) {
-      setSpecialSetupError(reason?.message || "Could not update Megathread's Local Access setting.");
+      setSpecialSetupError(reason?.message || "Could not update Loom Assistant's Local Access setting.");
     } finally {
       setLocalAccessBusy(false);
     }
@@ -826,29 +1083,6 @@ export default function IntegrationsPage({
     void load();
     void loadSkills();
     void loadAgents();
-    void api.githubOAuthStatus().then((result) => setOauthConfigured(result.configured)).catch(() => setOauthConfigured(false));
-    const params = new URLSearchParams(window.location.search);
-    const oauthProblem = params.get("error_description") || params.get("error");
-    if (oauthProblem) {
-      setOauthError(oauthProblem);
-      window.history.replaceState(null, "", `${window.location.pathname}#/integrations/github`);
-    }
-    const code = params.get("code");
-    const returnedState = params.get("state");
-    if (code) {
-      setBusy(true);
-      const expectedState = sessionStorage.getItem("loom_github_oauth_state");
-      sessionStorage.removeItem("loom_github_oauth_state");
-      if (!expectedState || returnedState !== expectedState) {
-        setError("GitHub authorization could not be verified. Please try connecting again.");
-        setBusy(false);
-      } else {
-        api.exchangeGitHubCode(code).then(() => {
-          window.history.replaceState(null, "", `${window.location.pathname}#/integrations/github`);
-          void load();
-        }).catch((e: any) => setError(e.message || "Could not finish GitHub authorization.")).finally(() => setBusy(false));
-      }
-    }
   }, []);
 
   const selectSkillFile = async (file: File) => {
@@ -902,34 +1136,6 @@ export default function IntegrationsPage({
     await loadSkills();
   };
 
-  useEffect(() => {
-    if (!device) return;
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      try {
-        const result = await api.githubDevicePoll(device.device_code);
-        if (stopped) return;
-        if (result.status === "connected") {
-          setDevice(null);
-          setStatus({ connected: true, login: result.login || null });
-          await load();
-          return;
-        }
-        if (result.status !== "authorization_pending" && result.status !== "slow_down") {
-          setError("GitHub authorization expired. Start again to connect.");
-          setDevice(null);
-          return;
-        }
-        timer = setTimeout(poll, Math.max(5, result.interval || device.interval || 5) * 1000);
-      } catch (e: any) {
-        if (!stopped) { setError(e.message || "Could not check GitHub authorization."); setDevice(null); }
-      }
-    };
-    timer = setTimeout(poll, Math.max(5, device.interval || 5) * 1000);
-    return () => { stopped = true; clearTimeout(timer); };
-  }, [device]);
-
   const visibleRepos = useMemo(() => {
     const query = filter.trim().toLowerCase();
     if (!query) return repos;
@@ -938,20 +1144,29 @@ export default function IntegrationsPage({
     );
   }, [repos, filter]);
   const integrationQuery = filter.trim().toLowerCase();
+  const connectedIntegrationsCount =
+    Number(Boolean(status?.connected)) +
+    Object.values(externalStatuses).filter((integration) => integration.connected).length;
   const githubIntegrationMatches =
     !integrationQuery ||
     "github development browse and search repositories available to your github account".includes(integrationQuery) ||
     (Boolean(status?.connected) && visibleRepos.length > 0);
-
-  const connect = async () => {
+  const notionIntegrationMatches = !integrationQuery || "notion knowledge pages search workspace".includes(integrationQuery);
+  const linearIntegrationMatches = !integrationQuery || "linear development issue tracker search issues".includes(integrationQuery);
+  const slackIntegrationMatches = !integrationQuery || "slack communication messages search workspace".includes(integrationQuery);
+  const anyIntegrationMatches = githubIntegrationMatches || notionIntegrationMatches || linearIntegrationMatches || slackIntegrationMatches;
+  const connectWithToken = async () => {
+    const token = accessToken.trim();
+    if (!token || busy) return;
     setBusy(true);
     setError("");
     try {
-      const flow = await api.githubDeviceStart();
-      setDevice(flow);
-      window.open(flow.verification_uri, "_blank", "noopener,noreferrer");
+      const connected = await api.connectGitHub(token);
+      setStatus(connected);
+      setAccessToken("");
+      await load();
     } catch (e: any) {
-      setError(e.message || "Could not connect GitHub.");
+      setError(e.message || "Could not connect GitHub with this token.");
     } finally {
       setBusy(false);
     }
@@ -1047,7 +1262,7 @@ export default function IntegrationsPage({
         </ToolbarActions>
       )}
 
-      <div className="flex h-11 shrink-0 items-stretch gap-1 border-b border-border px-3" role="tablist" aria-label="Workshop">
+      <div className="loom-workspace-tabs" role="tablist" aria-label="Integrations">
         <button
           type="button"
           role="tab"
@@ -1058,7 +1273,7 @@ export default function IntegrationsPage({
             setActiveTab("integrations");
             onNavigate("#/integrations");
           }}
-          className={`border-b-2 px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${activeTab === "integrations" ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+          className={`loom-workspace-tab ${activeTab === "integrations" ? "is-selected" : ""}`}
         >
           Integrations
         </button>
@@ -1072,23 +1287,23 @@ export default function IntegrationsPage({
             setActiveTab("skills");
             onNavigate("#/integrations/skills");
           }}
-          className={`border-b-2 px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${activeTab === "skills" ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+          className={`loom-workspace-tab ${activeTab === "skills" ? "is-selected" : ""}`}
         >
           Skills
         </button>
         <button
           type="button"
           role="tab"
-          id="special-yarns-tab"
+          id="special-agents-tab"
           aria-selected={activeTab === "agents"}
-          aria-controls="special-yarns-panel"
+          aria-controls="special-agents-panel"
           onClick={() => {
             setActiveTab("agents");
             onNavigate("#/integrations/agents");
           }}
-          className={`border-b-2 px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${activeTab === "agents" ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+          className={`loom-workspace-tab ${activeTab === "agents" ? "is-selected" : ""}`}
         >
-          Yarns
+          Agents
         </button>
       </div>
 
@@ -1103,19 +1318,18 @@ export default function IntegrationsPage({
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
               <h1 className="text-2xl font-semibold tracking-tight">Integrations</h1>
-              <p className="mt-1 text-sm text-muted-foreground">Connect services to use their data in your workspace.</p>
-            </div>
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Check className="size-4" />
-              {status?.connected ? "1 integration connected" : "No integrations connected"}
+              <p className="mt-1 text-sm text-muted-foreground">
+                {connectedIntegrationsCount} {connectedIntegrationsCount === 1 ? "integration" : "integrations"} connected
+              </p>
             </div>
           </div>
 
-          <InputGroup className="max-w-[440px]">
-            <InputGroupAddon>
-              <Search />
+          <InputGroup className="h-[60px] max-w-[560px] rounded-full">
+            <InputGroupAddon className="h-[60px] w-[52px] shrink-0 !ml-0 !mr-0 !p-0 justify-center">
+              <Search className="size-4" />
             </InputGroupAddon>
             <InputGroupInput
+              className="h-[60px] min-w-0 !pl-1 pr-4 text-sm"
               value={filter}
               onChange={(event) => setFilter(event.target.value)}
               placeholder="Search integrations and repositories"
@@ -1127,22 +1341,16 @@ export default function IntegrationsPage({
               <AlertDescription>{error}</AlertDescription>
             </Alert>
           )}
-          {oauthError && (
-            <Alert variant="destructive">
-              <AlertDescription>GitHub authorization was not completed: {oauthError}</AlertDescription>
-            </Alert>
-          )}
-
           <section className="space-y-3" aria-label="Development integrations">
             <h2 className="text-lg font-medium">Development</h2>
             <div className="grid gap-3 sm:grid-cols-2">
-              {githubIntegrationMatches ? (
+              {githubIntegrationMatches && (
                 <DirectoryItemCard
                   title="GitHub"
-                  description="Browse and search repository details from your GitHub account."
-                  icon={<GitHubLogo />}
+                  description="Inspect repositories and pull requests, then make approved changes."
+                  icon={<GitHubLogo className="size-5 text-white dark:text-neutral-900" />}
+                  iconClassName="bg-neutral-900 dark:bg-neutral-100"
                   variant="ghost"
-                  badges={status?.connected && <Badge variant="secondary"><Check /> Connected</Badge>}
                   onOpen={() => onNavigate("#/integrations/github")}
                   ariaLabel="Open GitHub integration details"
                   actions={status?.connected && (
@@ -1158,17 +1366,58 @@ export default function IntegrationsPage({
                     </Button>
                   )}
                 />
-              ) : (
-                <Empty className="border border-border sm:col-span-2">
-                  <EmptyHeader>
-                    <EmptyMedia variant="icon"><Search /></EmptyMedia>
-                    <EmptyTitle>No integrations or repositories match that search</EmptyTitle>
-                    <EmptyDescription>Try another service, repository name, or category.</EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
+              )}
+              {linearIntegrationMatches && (
+                <DirectoryItemCard
+                  title="Linear"
+                  description={EXTERNAL_INTEGRATIONS.linear.summary}
+                  icon={<ExternalIntegrationIcon service="linear" className="size-10" />}
+                  iconClassName="bg-transparent"
+                  variant="ghost"
+                  onOpen={() => onNavigate("#/integrations/linear")}
+                  ariaLabel="Open Linear integration details"
+                />
               )}
             </div>
           </section>
+
+          <section className="space-y-3" aria-label="Knowledge and communication integrations">
+            <h2 className="text-lg font-medium">Knowledge & communication</h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {notionIntegrationMatches && (
+                <DirectoryItemCard
+                  title="Notion"
+                  description={EXTERNAL_INTEGRATIONS.notion.summary}
+                  icon={<ExternalIntegrationIcon service="notion" className="size-10" />}
+                  iconClassName="bg-transparent"
+                  variant="ghost"
+                  onOpen={() => onNavigate("#/integrations/notion")}
+                  ariaLabel="Open Notion integration details"
+                />
+              )}
+              {slackIntegrationMatches && (
+                <DirectoryItemCard
+                  title="Slack"
+                  description={EXTERNAL_INTEGRATIONS.slack.summary}
+                  icon={<ExternalIntegrationIcon service="slack" className="size-10" />}
+                  iconClassName="bg-transparent"
+                  variant="ghost"
+                  onOpen={() => onNavigate("#/integrations/slack")}
+                  ariaLabel="Open Slack integration details"
+                />
+              )}
+            </div>
+          </section>
+
+          {!anyIntegrationMatches && (
+            <Empty className="border border-border">
+              <EmptyHeader>
+                <EmptyMedia variant="icon"><Search /></EmptyMedia>
+                <EmptyTitle>No integrations match that search</EmptyTitle>
+                <EmptyDescription>Try GitHub, Notion, Linear, Slack, or a repository name.</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          )}
           </div>
       </div>
 
@@ -1184,7 +1433,7 @@ export default function IntegrationsPage({
               <div>
                 <h1 className="text-2xl font-semibold tracking-tight">Skills</h1>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Install Markdown guidance and choose which Yarns can use each skill.
+                  Install Markdown guidance and choose which Agents can use each skill.
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -1223,7 +1472,7 @@ export default function IntegrationsPage({
                   </Button>
                   <CardTitle>Review skill before installing</CardTitle>
                   <CardDescription>
-                    {pendingSkill.source} will be saved on this computer and start enabled for every Yarn.
+                    {pendingSkill.source} will be saved on this computer and start enabled for every Agent.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3">
@@ -1264,52 +1513,52 @@ export default function IntegrationsPage({
                   "Installed",
                   skills.filter((skill) => !skill.built_in),
                   "No installed skills yet",
-                  "Add a Markdown skill file to give your Yarns shared guidance.",
+                  "Add a Markdown skill file to give your Agents shared guidance.",
                   "installed",
                 )}
               </div>
             )}
 
             <p className="text-sm text-muted-foreground">
-              Built-in skill edits and imported Markdown instructions are saved on this computer. Open a skill and use its Availability list to choose which Yarns can use it. Files do not run scripts or install executable tools.
+              Built-in skill edits and imported Markdown instructions are saved on this computer. Open a skill and use its Availability list to choose which Agents can use it. Files do not run scripts or install executable tools.
             </p>
           </div>
       </div>
 
       <div
-        id="special-yarns-panel"
+        id="special-agents-panel"
         role="tabpanel"
-        aria-labelledby="special-yarns-tab"
+        aria-labelledby="special-agents-tab"
         hidden={activeTab !== "agents"}
         className="min-h-0 flex-1 overflow-y-auto"
       >
         <div className="mx-auto w-full max-w-[1040px] space-y-6 px-6 py-7">
           <header className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h1 className="text-2xl font-semibold tracking-tight">Yarns</h1>
+              <h1 className="text-2xl font-semibold tracking-tight">Agents</h1>
               <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-                Browse Yarns prepared for Loom features and integrations. Your personal Yarns stay under Providers &amp; Yarns.
+                Browse Agents prepared for Loom features and integrations. Your personal Agents stay under Providers &amp; Agents.
               </p>
             </div>
           </header>
-          <section className="space-y-3" aria-labelledby="custom-yarns-heading">
+          <section className="space-y-3" aria-labelledby="custom-agents-heading">
             <div>
-              <h2 id="custom-yarns-heading" className="text-lg font-medium">Custom Yarns</h2>
-              <p className="mt-1 text-sm text-muted-foreground">Preconfigured Yarns from Loom and integrations will appear here.</p>
+              <h2 id="custom-agents-heading" className="text-lg font-medium">Custom Agents</h2>
+              <p className="mt-1 text-sm text-muted-foreground">Preconfigured Agents from Loom and integrations will appear here.</p>
             </div>
             <Empty className="border border-border">
               <EmptyHeader>
                 <EmptyMedia variant="icon"><Store /></EmptyMedia>
-                <EmptyTitle>No custom Yarns yet</EmptyTitle>
-                <EmptyDescription>There are no custom preconfigured Yarns available yet.</EmptyDescription>
+                <EmptyTitle>No custom Agents yet</EmptyTitle>
+                <EmptyDescription>There are no custom preconfigured Agents available yet.</EmptyDescription>
               </EmptyHeader>
             </Empty>
           </section>
 
-          <section className="space-y-3" aria-labelledby="special-yarns-heading">
+          <section className="space-y-3" aria-labelledby="special-agents-heading">
             <div>
-              <h2 id="special-yarns-heading" className="text-lg font-medium">Special Yarns</h2>
-              <p className="mt-1 text-sm text-muted-foreground">Focused Yarns included with Loom features.</p>
+              <h2 id="special-agents-heading" className="text-lg font-medium">Special Agents</h2>
+              <p className="mt-1 text-sm text-muted-foreground">Focused Agents included with Loom features.</p>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               {specialAgents.map((agent) => {
@@ -1343,34 +1592,36 @@ export default function IntegrationsPage({
                   <div>
                     <h2 className="text-2xl font-semibold">GitHub integration</h2>
                     <p className="mt-2 text-sm text-muted-foreground">
-                      Connect your GitHub account to browse and search repository details from Loom. The repository browser shows up to 50 recently updated repositories with their names, privacy status, and default branches. Loom does not clone repositories or change their contents.
+                      Connect an account so Loom Agents can inspect repositories, branches, files, and pull requests, create branches, commit file changes, open pull requests, and merge them after you approve each remote change.
                     </p>
                   </div>
                   <Card size="sm">
                     <CardHeader>
                       <CardTitle>Permissions</CardTitle>
                       <CardDescription>
-                        The connection requests GitHub's `read:user` and `repo` scopes. Loom currently uses them to list repositories; review or revoke access in your GitHub settings.
+                        For a fine-grained token, select only the repositories Loom should reach. Metadata: read allows repository discovery; Contents: read and write and Pull requests: read and write allow the corresponding provider MCP tools. Your token remains the upper limit. Loom asks you to approve every remote change before it runs.
                       </CardDescription>
                     </CardHeader>
                   </Card>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <Card size="sm">
                       <CardHeader>
-                        <CardTitle>What appears here</CardTitle>
-                        <CardDescription>Repository names, descriptions, visibility, default branches, and links.</CardDescription>
+                        <CardTitle>Agents can read</CardTitle>
+                        <CardDescription>Repositories, branches, UTF-8 text files, and pull requests allowed by the token.</CardDescription>
                       </CardHeader>
                     </Card>
                     <Card size="sm">
                       <CardHeader>
-                        <CardTitle>What stays yours</CardTitle>
-                        <CardDescription>GitHub remains the source of truth. Loom does not make commits or edit your repositories.</CardDescription>
+                        <CardTitle>Changes require approval</CardTitle>
+                        <CardDescription>Loom can create branches, commit file changes, open pull requests, and merge. You approve each remote change before it runs.</CardDescription>
                       </CardHeader>
                     </Card>
                   </div>
-                  <div className="rounded-lg border border-border px-3 py-2 text-sm text-muted-foreground">
-                    {status?.connected ? `Connected as @${status.login}` : oauthConfigured ? "Not connected" : "OAuth setup is required before connecting."}
-                  </div>
+                  {!status?.connected && (
+                    <div className="rounded-lg border border-border px-3 py-2 text-sm text-muted-foreground">
+                      Not connected. Use a personal access token to connect.
+                    </div>
+                  )}
                   {status?.connected && (
                     <Card size="sm">
                       <CardHeader>
@@ -1413,30 +1664,60 @@ export default function IntegrationsPage({
                       </CardContent>
                     </Card>
                   )}
-                  {device && (
-                    <Card size="sm">
-                      <CardContent>
-                        <div className="text-sm font-medium">Enter this code on GitHub</div>
-                        <div className="my-2 text-2xl font-semibold">{device.user_code}</div>
-                        <a className="text-sm underline underline-offset-4" href={device.verification_uri} target="_blank" rel="noreferrer">
-                          Open github.com/login/device
-                        </a>
-                      </CardContent>
-                    </Card>
-                  )}
-                  {status?.connected ? (
+                  {status?.connected && (
                     <Button variant="outline" onClick={() => void disconnect()}>
                       Disconnect GitHub
                     </Button>
-                  ) : (
-                    <Button
-                      disabled={!oauthConfigured || busy || !!device}
-                      onClick={() => void connect()}
-                    >
-                      {device ? "Waiting for GitHub…" : "Continue to GitHub"}
-                    </Button>
+                  )}
+                  {!status?.connected && (
+                    <Card size="sm">
+                      <CardHeader>
+                        <CardTitle>Connect with a personal access token</CardTitle>
+                        <CardDescription>
+                          For fine-grained access, select the repositories Loom should reach and grant Metadata: read, Contents: read and write, and Pull requests: read and write. Loom only acts with the token's permissions and asks before each remote change.
+                        </CardDescription>
+                      </CardHeader>
+                      <CardContent>
+                        <form
+                          className="space-y-3"
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            void connectWithToken();
+                          }}
+                        >
+                          <label htmlFor="github-access-token" className="text-sm font-medium">Personal access token</label>
+                          <Input
+                            id="github-access-token"
+                            type="password"
+                            autoComplete="off"
+                            spellCheck={false}
+                            value={accessToken}
+                            onChange={(event) => setAccessToken(event.target.value)}
+                            placeholder="github_pat_…"
+                            aria-label="GitHub personal access token"
+                            disabled={busy}
+                          />
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <a
+                              className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                              href="https://github.com/settings/personal-access-tokens/new"
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              Create a fine-grained token on GitHub
+                            </a>
+                            <Button type="submit" disabled={!accessToken.trim() || busy}>
+                              {busy ? <Loader2 className="animate-spin" /> : <ShieldCheck />}
+                              Connect token
+                            </Button>
+                          </div>
+                        </form>
+                      </CardContent>
+                    </Card>
                   )}
                 </>
+              ) : externalDetailService ? (
+                <ExternalIntegrationDetail service={externalDetailService} />
               ) : specialAgentDetailMatch ? (
                 specialAgentDetail ? (
                   <div className="space-y-5">
@@ -1460,18 +1741,13 @@ export default function IntegrationsPage({
                           <p className="mt-1 max-w-2xl text-sm leading-relaxed text-muted-foreground">
                             {specialAgentSummary(specialAgentDetail)}
                           </p>
-                          {specialAgentConfigured && (
-                            <p className="mt-3 text-xs text-muted-foreground">
-                              {specialAgentDetail.provider_name || "Provider"} · {specialAgentDetail.model || "No model selected"}
-                            </p>
-                          )}
                         </div>
                         {specialAgentDetail.id === MEGATHREAD_AGENT_ID && specialAgentConfigured && (
                           <Button
                             className="shrink-0"
                             onClick={onToggleMegathreadPet}
                             disabled={!desktop}
-                            title={!desktop ? "The floating pet is available in the Loom desktop app" : undefined}
+                            title={!desktop ? "Loom Assistant is available in the Loom desktop app" : undefined}
                           >
                             <Monitor /> {megathreadPetOpen ? "Hide from screen" : "Show on screen"}
                           </Button>
@@ -1488,13 +1764,13 @@ export default function IntegrationsPage({
                         <CardHeader>
                           <CardTitle>Set up {specialAgentDetail.name}</CardTitle>
                           <CardDescription>
-                            Megathread uses a configured provider and model for its replies. Set it up once, then adjust its appearance and review its details here.
+                            Loom Assistant uses a configured provider and model for its replies. Set it up once, then adjust its appearance and review its details here.
                           </CardDescription>
                         </CardHeader>
                         <CardContent>
                           <Button onClick={() => void setupSpecialAgent()} disabled={specialSetupBusy}>
                             {specialSetupBusy ? <Loader2 className="animate-spin" /> : <Sparkles />}
-                            {specialSetupBusy ? "Setting up…" : "Set up Megathread"}
+                            {specialSetupBusy ? "Setting up…" : "Set up Loom Assistant"}
                           </Button>
                         </CardContent>
                       </Card>
@@ -1505,7 +1781,7 @@ export default function IntegrationsPage({
                             <CardHeader>
                               <CardTitle className="flex items-center gap-2"><Monitor /> What it does</CardTitle>
                               <CardDescription>
-                              Start a local screen session to share the latest changed frame. With desktop control enabled, Megathread uses your normal cursor to click, double-click, drag, scroll, type, and press shortcuts in apps. Navigation and editing use the session grant; sensitive actions ask first. It does not read the OS accessibility tree or capture audio.
+                              Start a local screen session to share the latest changed frame. With desktop control enabled, Loom Assistant uses your normal cursor to click, double-click, drag, scroll, type, and press shortcuts in apps. Navigation and editing use the session grant; sensitive actions ask first. It does not read the OS accessibility tree or capture audio.
                               </CardDescription>
                             </CardHeader>
                           </Card>
@@ -1521,7 +1797,7 @@ export default function IntegrationsPage({
                             <CardHeader>
                               <CardTitle className="flex items-center gap-2"><ShieldCheck /> Tools and safety</CardTitle>
                               <CardDescription>
-                                Screen control requires an active session grant. Local Access is a separate host-shell grant, enabled by default for Megathread and switchable in its details; commands run as your signed-in account. Loom still asks before destructive or sensitive operations.
+                                Screen control requires an active session grant. Local Access is a separate host-shell grant, enabled by default for Loom Assistant and switchable in its details; commands run as your signed-in account. Loom still asks before destructive or sensitive operations.
                               </CardDescription>
                             </CardHeader>
                           </Card>
@@ -1529,7 +1805,7 @@ export default function IntegrationsPage({
                             <CardHeader>
                               <CardTitle className="flex items-center gap-2"><Palette /> Profile and history</CardTitle>
                               <CardDescription>
-                                Megathread keeps a separate profile and local conversation history. Its provider and model are shown above.
+                                Loom Assistant keeps a separate profile and local conversation history. Its provider and model are shown above.
                               </CardDescription>
                             </CardHeader>
                           </Card>
@@ -1541,11 +1817,11 @@ export default function IntegrationsPage({
                               <div className="min-w-0 space-y-1">
                                 <h3 className="text-sm font-medium">Screen image input</h3>
                                 <p className="text-xs leading-relaxed text-muted-foreground">
-                                  Enable only if Megathread’s configured model accepts images. Loom uses that provider and model; screen sessions do not use a separate vendor.
+                                  Enable only if Loom Assistant’s configured model accepts images. Loom uses that provider and model; screen sessions do not use a separate vendor.
                                 </p>
                               </div>
                               <Switch
-                                aria-label="Allow Megathread's configured model to receive screen images"
+                                aria-label="Allow Loom Assistant's configured model to receive screen images"
                                 checked={specialAgentDetail.supports_images === true}
                                 disabled={imageSupportBusy || !specialAgentConfigured}
                                 onCheckedChange={(enabled) => void updateMegathreadImageSupport(specialAgentDetail, enabled)}
@@ -1560,11 +1836,11 @@ export default function IntegrationsPage({
                               <div className="min-w-0 space-y-1">
                                 <h3 className="text-sm font-medium">Local Access (host shell)</h3>
                                 <p className="text-xs leading-relaxed text-muted-foreground">
-                                  Allows Megathread to run commands and read or write files with your desktop account’s permissions. It is enabled by default and can be turned off here. Ordinary local work runs without per-call prompts; destructive, sensitive, and external side effects still ask. Managed processes stop when Loom closes.
+                                  Allows Loom Assistant to run commands and read or write files with your desktop account’s permissions. It is enabled by default and can be turned off here. Ordinary local work runs without per-call prompts; destructive, sensitive, and external side effects still ask. Managed processes stop when Loom closes.
                                 </p>
                               </div>
                               <Switch
-                                aria-label="Allow Megathread Local Access to run commands and access files"
+                                aria-label="Allow Loom Assistant Local Access to run commands and access files"
                                 checked={specialAgentDetail.local_access_enabled === true}
                                 disabled={localAccessBusy || !specialAgentConfigured || !desktop}
                                 onCheckedChange={(enabled) => void updateMegathreadLocalAccess(specialAgentDetail, enabled)}
@@ -1576,7 +1852,7 @@ export default function IntegrationsPage({
                         <Card>
                           <CardHeader>
                             <CardTitle>Customize its appearance</CardTitle>
-                            <CardDescription>Choose a wool color and shape. The preview updates immediately; save to use it throughout Loom and on the floating pet.</CardDescription>
+                            <CardDescription>Choose an avatar color and style. The preview updates immediately; save to use it throughout Loom, including Loom Assistant.</CardDescription>
                           </CardHeader>
                           <CardContent className="space-y-4">
                             {appearanceDraft && (
@@ -1598,7 +1874,7 @@ export default function IntegrationsPage({
                             {appearanceError && <Alert variant="destructive"><AlertDescription>{appearanceError}</AlertDescription></Alert>}
                             <div className="flex flex-wrap items-center justify-end gap-3">
                               <span className="mr-auto text-sm text-muted-foreground" role="status" aria-live="polite">
-                                {appearanceSaved ? "Appearance saved." : "Changes are saved to the Megathread profile."}
+                                {appearanceSaved ? "Appearance saved." : "Changes are saved to the Loom Assistant profile."}
                               </span>
                               <Button
                                 onClick={() => void saveSpecialAgentAppearance(specialAgentDetail)}
@@ -1618,7 +1894,7 @@ export default function IntegrationsPage({
                   </div>
                 ) : (
                   <div className="rounded-lg border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
-                    These Megathread settings are no longer available.
+                    These Loom Assistant settings are no longer available.
                   </div>
                 )
               ) : skillsLoading ? (

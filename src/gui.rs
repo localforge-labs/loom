@@ -1,11 +1,17 @@
 use crate::{AppState, LinkOpenMode};
 use std::process::Command;
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc, Mutex,
+};
 use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
 const MAIN_WINDOW_LABEL: &str = "main";
 const MEGATHREAD_PET_LABEL: &str = "megathread-pet";
 const MEGATHREAD_PET_STATE_EVENT: &str = "loom-megathread-pet-state";
+const AGENT_CURSOR_LABEL: &str = "agent-cursor";
+const AGENT_CURSOR_EVENT: &str = "loom-agent-cursor";
+const AGENT_CURSOR_PREVIEW_EVENT: &str = "loom-agent-cursor-preview";
 
 #[derive(Clone)]
 struct LocalAppUrl(tauri::Url);
@@ -16,6 +22,221 @@ pub(crate) struct DesktopRuntime {
     app_url: tauri::Url,
     port: u16,
     browser: Arc<crate::browser::BrowserBridge>,
+    cursor_latest: Arc<Mutex<Option<AgentCursorOverlayEvent>>>,
+    cursor_position: Arc<Mutex<Option<(i32, i32)>>>,
+    cursor_token: Arc<AtomicU64>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AgentCursorOverlayEvent {
+    token: u64,
+    state: &'static str,
+    x: f64,
+    y: f64,
+    to_x: Option<f64>,
+    to_y: Option<f64>,
+}
+
+impl DesktopRuntime {
+    /// Show a separate, transparent pointer over the desktop input target.
+    /// It is click-through and never takes focus, so the OS still receives the
+    /// real input from Loom's existing, permission-gated control path.
+    pub(crate) fn show_agent_cursor(&self, update: crate::screen_capture::AgentCursorUpdate) {
+        // Keep a visible in-app cursor cue even on Wayland, where a compositor
+        // correctly prevents apps from placing their own window above other
+        // applications. The system pointer itself remains visible and usable.
+        let _ = self
+            .app
+            .emit_to(MAIN_WINDOW_LABEL, AGENT_CURSOR_PREVIEW_EVENT, &update);
+        let point = match (update.x, update.y) {
+            (Some(x), Some(y)) => {
+                *self.cursor_position.lock().unwrap() = Some((x, y));
+                (x, y)
+            }
+            _ => match *self.cursor_position.lock().unwrap() {
+                Some(point) => point,
+                None => return,
+            },
+        };
+
+        let scale = self.cursor_display_scale(update.bounds);
+        let margin = (12.0 * scale).round() as i32;
+        let (to_x, to_y) = match (update.to_x, update.to_y) {
+            (Some(x), Some(y)) => (Some(x), Some(y)),
+            _ => (None, None),
+        };
+        let (left, top, width, height, local_x, local_y, local_to_x, local_to_y) =
+            if let (Some(end_x), Some(end_y)) = (to_x, to_y) {
+                let left = point.0.min(end_x) - margin;
+                let top = point.1.min(end_y) - margin;
+                let width = (point.0.max(end_x) - left + margin).max((64.0 * scale) as i32);
+                let height = (point.1.max(end_y) - top + margin).max((72.0 * scale) as i32);
+                (
+                    left,
+                    top,
+                    width as u32,
+                    height as u32,
+                    (point.0 - left) as f64 / scale,
+                    (point.1 - top) as f64 / scale,
+                    Some((end_x - left) as f64 / scale),
+                    Some((end_y - top) as f64 / scale),
+                )
+            } else {
+                let width = (72.0 * scale).round() as u32;
+                let height = (84.0 * scale).round() as u32;
+                (
+                    point.0 - margin,
+                    point.1 - margin,
+                    width,
+                    height,
+                    12.0,
+                    12.0,
+                    None,
+                    None,
+                )
+            };
+
+        let event = AgentCursorOverlayEvent {
+            token: self.cursor_token.fetch_add(1, Ordering::Relaxed) + 1,
+            state: update.state,
+            x: local_x,
+            y: local_y,
+            to_x: local_to_x,
+            to_y: local_to_y,
+        };
+        *self.cursor_latest.lock().unwrap() = Some(event.clone());
+
+        let app = self.app.clone();
+        let mut cursor_url = self.app_url.clone();
+        cursor_url
+            .query_pairs_mut()
+            .append_pair("loom-window", "agent-cursor");
+        let app_port = self.port;
+        let cursor_event = event.clone();
+        if let Err(error) = self.app.run_on_main_thread(move || {
+            let window = if let Some(window) = app.get_webview_window(AGENT_CURSOR_LABEL) {
+                window
+            } else {
+                match WebviewWindowBuilder::new(
+                    &app,
+                    AGENT_CURSOR_LABEL,
+                    WebviewUrl::External(cursor_url),
+                )
+                .title("Loom agent cursor")
+                .inner_size(72.0, 84.0)
+                .resizable(false)
+                .decorations(false)
+                .transparent(true)
+                .shadow(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .focused(false)
+                .focusable(false)
+                .visible(false)
+                .on_navigation(move |url| is_app_url(url, app_port))
+                .build()
+                {
+                    Ok(window) => window,
+                    Err(error) => {
+                        eprintln!("Loom: could not create the agent cursor overlay: {error}");
+                        return;
+                    }
+                }
+            };
+
+            // Fail closed: if this platform cannot make the overlay
+            // click-through, keep it hidden rather than intercepting the user.
+            if let Err(error) = window.set_ignore_cursor_events(true) {
+                eprintln!("Loom: could not make the agent cursor click-through: {error}");
+                let _ = window.hide();
+                return;
+            }
+            let positioned = window
+                .set_position(tauri::PhysicalPosition::new(left, top))
+                .and_then(|_| window.set_size(tauri::PhysicalSize::new(width, height)))
+                .and_then(|_| window.set_always_on_top(true));
+            if let Err(error) = positioned {
+                eprintln!("Loom: could not position the agent cursor overlay: {error}");
+                let _ = window.hide();
+                return;
+            }
+            if let Err(error) = window.show() {
+                eprintln!("Loom: could not show the agent cursor overlay: {error}");
+                return;
+            }
+            let _ = app.emit_to(AGENT_CURSOR_LABEL, AGENT_CURSOR_EVENT, cursor_event);
+        }) {
+            eprintln!("Loom: could not schedule the agent cursor overlay: {error}");
+        }
+
+        // Hide a stale overlay if its webview fails before it sends its normal
+        // fade-out request. The user's system pointer is never changed.
+        let runtime = self.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(1900));
+            runtime.hide_agent_cursor(event.token);
+        });
+    }
+
+    fn cursor_display_scale(&self, bounds: crate::screen_capture::CaptureBounds) -> f64 {
+        #[cfg(target_os = "linux")]
+        {
+            // The portal reports the selected stream in compositor coordinate
+            // space, which is also the coordinate space used by the overlay.
+            let _ = bounds;
+            1.0
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let center_x = bounds.x + (bounds.width / 2) as i32;
+            let center_y = bounds.y + (bounds.height / 2) as i32;
+            self.app
+                .available_monitors()
+                .ok()
+                .and_then(|monitors| {
+                    monitors.into_iter().find(|monitor| {
+                        let position = monitor.position();
+                        let size = monitor.size();
+                        center_x >= position.x
+                            && center_x < position.x.saturating_add(size.width as i32)
+                            && center_y >= position.y
+                            && center_y < position.y.saturating_add(size.height as i32)
+                    })
+                })
+                .map(|monitor| monitor.scale_factor())
+                .filter(|scale| scale.is_finite() && *scale > 0.0)
+                .unwrap_or(1.0)
+        }
+    }
+
+    fn latest_agent_cursor(&self) -> Option<AgentCursorOverlayEvent> {
+        self.cursor_latest.lock().unwrap().clone()
+    }
+
+    fn hide_agent_cursor(&self, token: u64) {
+        let should_hide = {
+            let mut latest = self.cursor_latest.lock().unwrap();
+            if latest.as_ref().is_some_and(|event| event.token == token) {
+                *latest = None;
+                true
+            } else {
+                false
+            }
+        };
+        if !should_hide {
+            return;
+        }
+        let app = self.app.clone();
+        let latest = self.cursor_latest.clone();
+        let _ = self.app.run_on_main_thread(move || {
+            if latest.lock().unwrap().is_none() {
+                if let Some(window) = app.get_webview_window(AGENT_CURSOR_LABEL) {
+                    let _ = window.hide();
+                }
+            }
+        });
+    }
 }
 
 pub(crate) fn is_allowed_external_url(url: &str) -> bool {
@@ -34,6 +255,8 @@ pub(crate) fn is_allowed_external_url(url: &str) -> bool {
     }
 
     if (parsed.host_str() == Some("openrouter.ai") && parsed.path() == "/auth")
+        || (parsed.host_str() == Some("auth.openai.com")
+            && parsed.path() == "/api/accounts/authorize")
         || (parsed.host_str() == Some("accounts.google.com")
             && matches!(parsed.path(), "/o/oauth2/v2/auth" | "/o/oauth2/auth"))
     {
@@ -115,6 +338,18 @@ fn open_external_url(url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn agent_cursor_overlay_ready(
+    runtime: tauri::State<'_, DesktopRuntime>,
+) -> Option<AgentCursorOverlayEvent> {
+    runtime.latest_agent_cursor()
+}
+
+#[tauri::command]
+fn hide_agent_cursor_overlay(runtime: tauri::State<'_, DesktopRuntime>, token: u64) {
+    runtime.hide_agent_cursor(token);
+}
+
+#[tauri::command]
 async fn set_megathread_pet_visible(
     app: tauri::AppHandle,
     ui_url: tauri::State<'_, LocalAppUrl>,
@@ -147,23 +382,42 @@ async fn set_megathread_pet_visible(
             {
                 window
             } else {
-                let window = WebviewWindowBuilder::new(
+                let builder = WebviewWindowBuilder::new(
                     &app_for_main,
                     MEGATHREAD_PET_LABEL,
                     WebviewUrl::External(url),
-                )
-                .title("Megathread")
-                .inner_size(560.0, 680.0)
-                .min_inner_size(520.0, 560.0)
-                .resizable(true)
-                .decorations(false)
-                .transparent(true)
-                .shadow(false)
-                .always_on_top(true)
-                .skip_taskbar(true)
-                .on_navigation(move |url| is_app_url(url, app_port))
-                .build()
-                .map_err(|error| format!("Could not open the Megathread pet window: {error}"))?;
+                );
+                // WebKitGTK denies media requests by default in a desktop
+                // embedder unless the host handles its permission signal.
+                // Only the trusted Megathread window may request a microphone;
+                // other webview permissions keep the platform default.
+                #[cfg(target_os = "linux")]
+                let builder = builder.on_permission_request(move |webview, kind| {
+                    use tauri::webview::{PermissionKind, PermissionResponse};
+
+                    if matches!(kind, PermissionKind::Microphone)
+                        && webview.label() == MEGATHREAD_PET_LABEL
+                    {
+                        PermissionResponse::Allow
+                    } else {
+                        PermissionResponse::Default
+                    }
+                });
+                let window = builder
+                    .title("Loom Assistant")
+                    .inner_size(880.0, 104.0)
+                    .min_inner_size(520.0, 88.0)
+                    .resizable(false)
+                    .decorations(false)
+                    .transparent(true)
+                    .shadow(false)
+                    .always_on_top(true)
+                    .skip_taskbar(true)
+                    .on_navigation(move |url| is_app_url(url, app_port))
+                    .build()
+                    .map_err(|error| {
+                        format!("Could not open the Loom Assistant window: {error}")
+                    })?;
                 let keep_above = window.clone();
                 window.on_window_event(move |event| {
                     if matches!(event, tauri::WindowEvent::Focused(_)) {
@@ -172,29 +426,17 @@ async fn set_megathread_pet_visible(
                 });
                 window
             };
-            // Older Loom installs may retain a small pet-window size. Keep a
-            // user's larger custom size, but grow undersized windows so the
-            // reply, controls, and composer are reachable.
-            let scale = window.scale_factor().unwrap_or(1.0);
-            let minimum_width = (520.0 * scale) as u32;
-            let minimum_height = (560.0 * scale) as u32;
-            if window
-                .inner_size()
-                .map(|size| size.width < minimum_width || size.height < minimum_height)
-                .unwrap_or(false)
-            {
-                window
-                    .set_size(tauri::LogicalSize::new(560.0, 680.0))
-                    .map_err(|error| {
-                        format!("Could not resize the Megathread pet window: {error}")
-                    })?;
-            }
+            // The pet is a single compact island. Reset previous tall window
+            // geometry so an upgrade does not preserve the old stacked layout.
+            window
+                .set_size(tauri::LogicalSize::new(880.0, 104.0))
+                .map_err(|error| format!("Could not resize the Loom Assistant window: {error}"))?;
             window.set_always_on_top(true).map_err(|error| {
-                format!("Could not keep the Megathread pet above other windows: {error}")
+                format!("Could not keep Loom Assistant above other windows: {error}")
             })?;
             window.show().map_err(|error| error.to_string())?;
             window.set_always_on_top(true).map_err(|error| {
-                format!("Could not keep the Megathread pet above other windows: {error}")
+                format!("Could not keep Loom Assistant above other windows: {error}")
             })?;
             let _ = app_for_main.emit_to(
                 MAIN_WINDOW_LABEL,
@@ -205,11 +447,11 @@ async fn set_megathread_pet_visible(
         })();
         let _ = result_tx.send(result);
     })
-    .map_err(|error| format!("Could not open the Megathread pet window: {error}"))?;
+    .map_err(|error| format!("Could not open the Loom Assistant window: {error}"))?;
 
     result_rx
         .await
-        .map_err(|_| "Could not open the Megathread pet window.".to_string())?
+        .map_err(|_| "Could not open the Loom Assistant window.".to_string())?
 }
 
 #[tauri::command]
@@ -326,7 +568,9 @@ pub fn run(port: u16, state: Arc<AppState>) -> anyhow::Result<()> {
         .invoke_handler(tauri::generate_handler![
             open_external_url,
             set_megathread_pet_visible,
-            focus_megathread
+            focus_megathread,
+            agent_cursor_overlay_ready,
+            hide_agent_cursor_overlay
         ])
         .setup(move |app| {
             let runtime = DesktopRuntime {
@@ -334,8 +578,12 @@ pub fn run(port: u16, state: Arc<AppState>) -> anyhow::Result<()> {
                 app_url: app_url.clone(),
                 port,
                 browser: browser.clone(),
+                cursor_latest: Arc::new(Mutex::new(None)),
+                cursor_position: Arc::new(Mutex::new(None)),
+                cursor_token: Arc::new(AtomicU64::new(0)),
             };
             app.manage(LocalAppUrl(runtime.app_url.clone()));
+            app.manage(runtime.clone());
             runtime.browser.attach(runtime.app.clone());
             *runtime_state.gui_runtime.lock().unwrap() = Some(runtime.clone());
 

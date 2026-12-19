@@ -2,18 +2,26 @@
 
 ![Loom icon](icons/icon.png)
 
-Loom is a local-first desktop workspace for AI chats, individual Yarns, and small Yarn teams. It combines a Rust service, a React interface, a native desktop window, and a local web interface in one application.
+Loom is a local-first desktop workspace for AI chats, individual Agents, and small Agent teams. It combines a Rust service, a React interface, a native desktop window, and a local web interface in one application.
 
 Source repository: [`localforge-labs/loom`](https://github.com/localforge-labs/loom).
 
 [![Checks](https://github.com/localforge-labs/loom/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/localforge-labs/loom/actions/workflows/ci.yml?query=branch%3Amain)
 [![Latest release](https://img.shields.io/github/v/release/localforge-labs/loom)](https://github.com/localforge-labs/loom/releases)
 
-![Loom chat](docs/screenshot.png)
+## Screenshots
 
-## Install the first Linux release
+| Chat | Providers & Agents |
+| --- | --- |
+| ![Loom chat interface](docs/screenshot.png) | ![Loom providers and Agents](docs/providers.png) |
 
-Download [Loom 0.2.42 (build 47)](https://github.com/localforge-labs/loom/releases/tag/v0.2.42), extract the `x86_64` archive, then run the included installer from that folder:
+| Team setup | Settings |
+| --- | --- |
+| ![Loom team setup](docs/team.png) | ![Loom settings](docs/settings.png) |
+
+## Install Loom on Linux
+
+Download [Loom 0.2.63 (build 68)](https://github.com/localforge-labs/loom/releases/download/v0.2.63/loom-v0.2.63-build68-x86_64-linux.tar.gz), extract the `x86_64` archive, then run the included installer from that folder:
 
 ```bash
 ./install.sh
@@ -24,31 +32,33 @@ The installer works without `sudo` and installs Loom for the current user. Linux
 ## What Loom does
 
 - **Connects multiple compatible providers.** Each one keeps its own endpoint, API key, and discovered model list.
-- **Builds Yarns from models.** Each Yarn has a name, model, optional system prompt, temperature, color, and reasoning preference.
-- **Runs teams.** Up to four Yarns can answer in parallel, then a selected lead combines their replies.
-- **Routes team requests.** Requests can be assigned to relevant Yarns, sent to the full roster, or handled by one responder. See [team routing](docs/team-routing.md).
+- **Builds Agents from models.** Each Agent has a name, model, optional system prompt, temperature, color, and reasoning preference.
+- **Runs teams.** Up to four Agents can answer in parallel, then a selected lead combines their replies.
+- **Routes team requests.** Requests can be assigned to relevant Agents, sent to the full roster, or handled by one responder. See [team routing](docs/team-routing.md).
 - **Keeps history on this computer.** Conversations and team runs use SQLite, survive restarts, and can be searched or exported to Markdown.
-- **Attaches local files on request.** Choose a project folder and attach up to eight files per message, with a 120,000-character limit per file. Yarns do not browse the disk unless Local Access is enabled for that Yarn.
+- **Attaches local files on request.** Choose a project folder and attach up to eight files per message, with a 120,000-character limit per file. Agents do not browse the disk unless Local Access is enabled for that Agent.
 - **Renders Markdown and code.** Tables, lists, and syntax-highlighted code blocks are supported.
-- **Provides a local MCP interface.** Yarns and external MCP clients can read scoped summaries of Loom providers, Yarn profiles (called agents in the compatibility API), skills, settings, and integration status. Manual approval is available; the server does not expose chats, credentials, arbitrary files, or write operations.
-- **Offers optional Internet access.** A Yarn with the built-in Internet access skill can search the public web and read public pages. Each Yarn has its own switch, requests are read-only, and Balanced or Manual approval asks before each one.
-- **Keeps source links out of the chat.** Web links open in your default browser, or in a distinct Loom Browser tab in the same window. Yarns can use the built-in Browser Control skill to read and operate that visible tab, with per-Yarn access and user handoffs for sign-in or sensitive steps.
+- **Provides a local MCP interface.** Agents and external MCP clients can read scoped summaries of Loom providers, Agent profiles (called agents in the compatibility API), skills, settings, and integration status. Manual approval is available; the server does not expose chats, credentials, arbitrary files, or write operations.
+- **Offers optional Internet access.** An Agent with the built-in Internet access skill can search the public web and read public pages. Each Agent has its own switch, requests are read-only, and Balanced or Manual approval asks before each one.
+- **Keeps source links out of the chat.** Web links open in your default browser, or in a distinct Loom Browser tab in the same window. Agents can use the built-in Browser Control skill to read and operate that visible tab, with per-Agent access and user handoffs for sign-in or sensitive steps.
+- **Includes a full-screen interactive terminal.** The process manager remains available beside it, while the terminal runs a real shell with resize and keyboard support in the desktop app.
+- **Offers more than development connections.** The Integrations page groups GitHub with built-in research and web tools, workspace access, and MCP tool capabilities; availability is managed per Agent.
 - **Offers a local web interface** alongside the native desktop window. Both use the same backend and data.
 - **Supports headless Loom servers.** Run `loom serve` or Docker Compose on another device and open its web interface through a protected URL. See [Headless server](docs/headless-server.md).
 
 Keyboard shortcuts: `Ctrl+N` starts a chat, `Ctrl+,` opens Settings, `Enter` sends, and `Shift+Enter` inserts a line break.
 
-## Providers and Yarns
+## Providers and Agents
 
-On **Providers & Yarns**, add a compatible chat endpoint, provide its base URL and API key, and select **Test connection**. Loom discovers the models the endpoint reports. A local example is `http://127.0.0.1:11434/v1`.
+On **Providers & Agents**, add a compatible chat endpoint, provide its base URL and API key, and select **Test connection**. Loom discovers the models the endpoint reports. A local example is `http://127.0.0.1:11434/v1`.
 
-Create one or more Yarns from those models. Choose a Yarn for a chat, or select up to four Yarns and a lead for a team run. See [Providers and Yarns](docs/providers-and-agents.md) and [Chats and teams](docs/chats-and-teams.md).
+Create one or more Agents from those models. Choose an Agent for a chat, or select up to four Agents and a lead for a team run. See [Providers and Agents](docs/providers-and-agents.md) and [Chats and teams](docs/chats-and-teams.md).
 
 ## Accounts and connected servers
 
 Account sign-in is handled by the account service configured for this build. The local app stores its session cookie with owner-only permissions. Provider settings, chat history, and attached-file selections remain local.
 
-Loom syncs profile details through the account service and keeps chats, provider settings, and Yarn setup local. A headless Loom server signed in to the same account is listed under **Account → Connected Loom servers**. The directory contains only the server name, public URL, version, and last-seen time; it does not sync chats, provider keys, or settings. General cloud backup and chat sync are not implemented, and `POST /api/account/cloud/sync` still returns `501`.
+Loom syncs profile details through the account service and keeps chats, provider settings, and Agent setup local. A headless Loom server signed in to the same account is listed under **Account → Connected Loom servers**. The directory contains only the server name, public URL, version, and last-seen time; it does not sync chats, provider keys, or settings. General cloud backup and chat sync are not implemented, and `POST /api/account/cloud/sync` still returns `501`.
 
 Each headless server keeps its own provider settings and chat history. Set `LOOM_PUBLIC_URL` to the HTTPS address users open, then sign in to the same account on that server and on the desktop Loom install to discover it.
 
@@ -109,7 +119,7 @@ Requirements: Rust stable, Cargo, Node.js, and npm. From the repository root:
 
 The installer runs `npm ci`, builds `ui/dist`, then runs `cargo build --release --locked` before installing. This keeps the embedded UI and Rust binary in step and avoids selecting a stale `target/release/loom`. Release archives use their bundled binary instead. For development, run `cargo run` to serve the embedded UI, or use `cd ui && npm run dev` for the Vite interface with the local API proxy. See [installation and Linux releases](docs/installing-and-releases.md) for the release archive workflow.
 
-The GitHub Actions workflow builds the web interface, checks Rust formatting, tests and builds the app, and checks and packages the Linux installer archive. Pushing a matching `v*` tag publishes that archive as a GitHub release. The first release is `v0.2.42`.
+The GitHub Actions workflow builds the web interface, checks Rust formatting, tests and builds the app, and packages the Linux installer archive for a `v*` release tag.
 
 ## Environment variables
 
@@ -135,7 +145,7 @@ Do not place secrets in shell history or share diagnostic output containing envi
 
 ## Current limits
 
-- File access is attachment-based by default. With Local Access enabled, a Yarn can read and write files and run commands with the user's permissions; destructive or sensitive actions require approval in every mode. Yarns still cannot control other apps.
+- File access is attachment-based by default. With Local Access enabled, an Agent can read and write files and run commands with the user's permissions; destructive or sensitive actions require approval in every mode. Agents still cannot control other apps.
 - A chat handles one active turn at a time; stop it with the square button.
 - A team has up to four contributors plus one lead.
 - Conversation context is trimmed to roughly the latest 180,000 characters.

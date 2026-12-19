@@ -14,19 +14,63 @@ function moonshineWorkerBundling(): Plugin {
         if (!code.includes(packageWorker)) {
           this.error("The pinned Moonshine STT worker entry changed; update Loom's worker bundling adapter.");
         }
+        const packageError = "const error = new Error(event.message || 'STT worker failed');";
+        if (!code.includes(packageError)) {
+          this.error("The pinned Moonshine worker error handler changed; update Loom's diagnostics adapter.");
+        }
         return code.replace(
           packageWorker,
           "this.worker = new Worker(new URL('./stt-worker.js', import.meta.url), { type: 'module' });",
+        ).replace(
+          packageError,
+          "const details = [event.filename, event.lineno && `line ${event.lineno}`, event.colno && `column ${event.colno}`].filter(Boolean).join(': ');\n            const error = new Error(event.message || `STT worker failed${details ? ` (${details})` : ''}`);\n            if (event.error instanceof Error) error.cause = event.error;",
         );
       }
       if (normalizedId.endsWith("/@moonshine-ai/moonshine-wasm/dist/stt-worker.js")) {
+        const packageErrorFormatter = "const message = err instanceof Error ? err.message : String(err);";
+        if (!code.includes(packageErrorFormatter)) {
+          this.error("The pinned Moonshine STT worker error formatter changed; update Loom's diagnostics adapter.");
+        }
         const packageWasmLocator = `const moduleOptions = {
         locateFile: (path) => new URL(path, msg.wasmBaseUrl).href,
     };`;
         if (!code.includes(packageWasmLocator)) {
           this.error("The pinned Moonshine STT WASM loader changed; update Loom's asset adapter.");
         }
-        return code.replace(packageWasmLocator, "const moduleOptions = {};");
+        const packageLoadTranscriber = "async function loadTranscriber(msg) {";
+        if (!code.includes(packageLoadTranscriber)) {
+          this.error("The pinned Moonshine transcriber loader changed; update Loom's diagnostics adapter.");
+        }
+        const packageStoreTranscriber = "transcribers.set(msg.transcriberId, next);";
+        if (!code.includes(packageStoreTranscriber)) {
+          this.error("The pinned Moonshine transcriber setup changed; update Loom's diagnostics adapter.");
+        }
+        const diagnosticFormatter = [
+          "const nativeLoadDiagnostics = [];",
+          "const runtimeConsoleError = console.error.bind(console);",
+          "console.error = (...args) => {",
+          "    const line = args.map((value) => typeof value === 'string' ? value : String(value)).join(' ');",
+          "    if (nativeLoadDiagnostics.length < 4 && /error|failed|failure|exception|out of memory|invalid|unsupported/i.test(line)) nativeLoadDiagnostics.push(line.slice(0, 300));",
+          "    runtimeConsoleError(...args);",
+          "};",
+          "function describeError(err) {",
+          "    let message;",
+          "    if (err instanceof Error) {",
+          "        const code = err && typeof err === 'object' && typeof err.code === 'number' ? ' (code ' + err.code + ')' : '';",
+          "        message = (err.name || 'Error') + code + ': ' + err.message;",
+          "    } else {",
+          "        message = String(err);",
+          "    }",
+          "    const diagnostics = nativeLoadDiagnostics.splice(0, 4);",
+          "    return message + (diagnostics.length ? ' | Loader details: ' + diagnostics.join(' | ') : '');",
+          "}",
+          "",
+        ].join("\n");
+        return `import moonshineWasmUrl from '@moonshine-ai/moonshine-wasm/moonshine.wasm?url';\n${diagnosticFormatter}${code
+          .replace(packageWasmLocator, "const moduleOptions = { locateFile: () => moonshineWasmUrl };")
+          .replace(packageLoadTranscriber, `${packageLoadTranscriber}\n    nativeLoadDiagnostics.length = 0;\n    if (globalThis.crossOriginIsolated === false || typeof SharedArrayBuffer === 'undefined') {\n        throw new Error('The speech worker is missing the isolation support required for local recognition. Restart Loom after updating.');\n    }`)
+          .replace(packageStoreTranscriber, `${packageStoreTranscriber}\n    nativeLoadDiagnostics.length = 0;`)
+          .replaceAll(packageErrorFormatter, "const message = describeError(err);")}`;
       }
       if (normalizedId.endsWith("/@moonshine-ai/moonshine-wasm/dist/moonshine.mjs")) {
         // This browser build never runs Moonshine's Node-only worker bootstrap.
@@ -40,7 +84,17 @@ function moonshineWorkerBundling(): Plugin {
         if (!code.includes(packagePthreadNodeFlag)) {
           this.error("The pinned Moonshine worker runtime changed; review Loom's browser compatibility adapter.");
         }
-        return code.replace(packageNodeBootstrap, "").replace(packagePthreadNodeFlag, "");
+        const packageThreadPool = "var pthreadPoolSize=navigator.hardwareConcurrency;";
+        if (!code.includes(packageThreadPool)) {
+          this.error("The pinned Moonshine pthread pool changed; review Loom's worker resource cap.");
+        }
+        return code
+          .replace(packageNodeBootstrap, "")
+          .replace(packagePthreadNodeFlag, "")
+          // A native webview can report every host thread, creating a large
+          // pool of WASM workers before the first transcription. Four workers
+          // are enough for the tiny streaming model and keep startup bounded.
+          .replace(packageThreadPool, "var pthreadPoolSize=Math.max(2,Math.min(navigator.hardwareConcurrency||2,4));");
       }
       if (normalizedId.endsWith("/zod/v4/core/regexes.js")) {
         // These upstream documentation comments contain Rollup's pure-annotation marker;
@@ -70,6 +124,12 @@ const megathreadVoiceIsolation: Plugin = {
         response.setHeader("Cross-Origin-Opener-Policy", "same-origin");
         response.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
       }
+      if (
+        url.searchParams.has("worker_file") ||
+        /\.(?:js|mjs|wasm)$/.test(url.pathname)
+      ) {
+        response.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
+      }
       next();
     });
   },
@@ -78,6 +138,7 @@ const megathreadVoiceIsolation: Plugin = {
 export default defineConfig({
   plugins: [moonshineWorkerBundling(), react(), tailwindcss(), megathreadVoiceIsolation],
   resolve: { alias: { "@": path.resolve(__dirname, "./src") } },
+  optimizeDeps: { exclude: ["@moonshine-ai/moonshine-wasm"] },
   server: {
     port: 5199,
     strictPort: true,

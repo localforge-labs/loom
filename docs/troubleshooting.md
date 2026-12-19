@@ -6,7 +6,7 @@ Loom uses `127.0.0.1:8787` by default and refuses to start a second copy when an
 
 ## Provider connection fails
 
-Check the base URL, API key, and model ID on **Providers & Yarns**. The probe uses the provider's `/models` endpoint; some compatible endpoints may require manually entering a model ID. An MCP provider listing never includes the base URL or key, so use the app UI to inspect those settings.
+Check the base URL, API key, and model ID on **Providers & Agents**. The probe uses the provider's `/models` endpoint; some compatible endpoints may require manually entering a model ID. An MCP provider listing never includes the base URL or key, so use the app UI to inspect those settings.
 
 ## MCP client cannot connect over HTTP
 
@@ -14,7 +14,7 @@ Make sure Loom is running and use the exact loopback address and configured port
 
 ## No tool approval prompt appears in Manual mode
 
-Manual mode shows an approval prompt above the message composer after the provider returns a complete tool call in the supported API format. This covers MCP tools, Internet access, Browser Control, and Local Access. Choose **Allow once** for one call or **Allow for this reply** when Loom offers a temporary grant for an eligible capability. Megathread's Local Access is enabled during setup by default, so ordinary local commands, reads, listings, new-file writes, and managed process work skip per-call prompts in every approval mode. You can switch Local Access off in Megathread's details. Overwrites, deletions, sensitive paths, package changes, remote mutations, process input, and process stopping still ask separately. Other Yarns keep their selected approval behavior. If the response is running in another chat, use the background-run notice to open that chat. Loom also refreshes the pending approval list while the response is running, so a delayed stream event should not hide a request. Text in the agent's reasoning that says it plans to use a tool does not mean a call reached Loom. If no prompt appears and the request eventually errors, try a configured model that supports the `tools` interface. A provider stream with no new data for five minutes ends with an explanatory chat error.
+Manual mode shows an approval prompt above the message composer after the provider returns a complete tool call in the supported API format. This covers MCP tools, Internet access, Browser Control, and Local Access. Choose **Allow once** for one call or **Allow for this reply** when Loom offers a temporary grant for an eligible capability. Megathread's Local Access is enabled during setup by default, so ordinary local commands, reads, listings, new-file writes, and managed process work skip per-call prompts in every approval mode. You can switch Local Access off in Megathread's details. Overwrites, deletions, sensitive paths, package changes, remote mutations, process input, and process stopping still ask separately. Other Agents keep their selected approval behavior. If the response is running in another chat, use the background-run notice to open that chat. Loom also refreshes the pending approval list while the response is running, so a delayed stream event should not hide a request. Text in the agent's reasoning that says it plans to use a tool does not mean a call reached Loom. If no prompt appears and the request eventually errors, try a configured model that supports the `tools` interface. A provider stream with no new data for five minutes ends with an explanatory chat error.
 
 ## Megathread says a desktop app is not installed
 

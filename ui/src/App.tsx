@@ -2,13 +2,6 @@ import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo,
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -58,7 +51,7 @@ import {
   UserRound,
   X,
   Zap,
-} from "lucide-react";
+} from "@/components/ui/icons";
 import {
   Account,
   Agent,
@@ -80,6 +73,7 @@ import {
 } from "./api";
 const Markdown = lazy(() => import("./components/Markdown"));
 import AgentAvatar from "./components/AgentAvatar";
+import { AGENT_AVATAR_STYLES, YARN_COLORS } from "./components/agentAvatars";
 import AgentIdentity from "./components/AgentIdentity";
 import ReasoningDisclosure from "./components/ReasoningDisclosure";
 const SettingsPage = lazy(() => import("./components/Settings"));
@@ -90,19 +84,110 @@ const FilePicker = lazy(() => import("./components/FilePicker"));
 import TeamChatSettingsDrawer, {
   TeamChatIcon,
 } from "./components/TeamChatSettingsDrawer";
+import ChatSettingsDrawer from "./components/ChatSettingsDrawer";
 const TeamChatSetup = lazy(() => import("./components/TeamChatSetup"));
 import ThinkingMessage from "./components/ThinkingMessage";
 import ConfirmationDialog from "./components/ConfirmationDialog";
 import { Switch } from "@/components/ui/switch";
 import MessageComposer from "./components/MessageComposer";
 import NewChatMenu from "./components/NewChatMenu";
-import AgentChatSettingsDrawer from "./components/AgentChatSettingsDrawer";
 import { ToolbarActionsContext } from "./components/ToolbarActions";
 const BrowserTab = lazy(() => import("./components/BrowserTab"));
 import BrowserHandoffCard from "./components/BrowserHandoffCard";
 const LocalProcessesDrawer = lazy(() => import("./components/LocalProcessesDrawer"));
 import ScreenSessionControl from "./components/ScreenSessionControl";
 import { useScreenSession } from "./hooks/useScreenSession";
+
+const CHECKING_FACE_ORBITS = [
+  { rotation: 0, phase: -Math.PI / 2 },
+  { rotation: Math.PI / 3, phase: 0 },
+  { rotation: -Math.PI / 3, phase: Math.PI },
+  { rotation: 0, phase: Math.PI / 2 },
+] as const;
+
+function AuthCheckingAnimation() {
+  const artRef = useRef<HTMLDivElement | null>(null);
+  const faceRefs = useRef<Array<HTMLSpanElement | null>>([]);
+
+  useEffect(() => {
+    const art = artRef.current;
+    if (!art) return;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let frameId = 0;
+    let startTime: number | null = null;
+
+    const positionFaces = (elapsedMs: number) => {
+      const { width, height } = art.getBoundingClientRect();
+      const radiusX = width / 2;
+      const radiusY = height / 2 * 0.46;
+      CHECKING_FACE_ORBITS.forEach((orbit, index) => {
+        const face = faceRefs.current[index];
+        if (!face) return;
+        const angle = orbit.phase + elapsedMs / 22_000 * Math.PI * 2;
+        const localX = radiusX * Math.cos(angle);
+        const localY = radiusY * Math.sin(angle);
+        const cos = Math.cos(orbit.rotation);
+        const sin = Math.sin(orbit.rotation);
+        const x = localX * cos - localY * sin;
+        const y = localX * sin + localY * cos;
+        const behind = Math.sin(angle) < 0;
+        face.style.transform = `translate(-50%, -50%) translate(${x}px, ${y}px) scale(${behind ? 0.94 : 1})`;
+        face.style.zIndex = behind ? "5" : "20";
+      });
+    };
+
+    const animate = (time: number) => {
+      if (reducedMotion.matches) {
+        positionFaces(0);
+        frameId = 0;
+        return;
+      }
+      startTime ??= time;
+      positionFaces(time - startTime);
+      frameId = window.requestAnimationFrame(animate);
+    };
+    const restartMotion = () => {
+      window.cancelAnimationFrame(frameId);
+      startTime = null;
+      frameId = window.requestAnimationFrame(animate);
+    };
+
+    restartMotion();
+    reducedMotion.addEventListener("change", restartMotion);
+    return () => {
+      window.cancelAnimationFrame(frameId);
+      reducedMotion.removeEventListener("change", restartMotion);
+    };
+  }, []);
+
+  return (
+    <div ref={artRef} className="loom-auth-checking__art loom-auth-art relative size-[180px]" aria-hidden="true">
+      <div className="loom-auth-orbit loom-auth-orbit--wide" />
+      <div className="loom-auth-orbit loom-auth-orbit--diagonal-one" />
+      <div className="loom-auth-orbit loom-auth-orbit--diagonal-two" />
+      <div className="loom-auth-orbit loom-auth-orbit--thread-one" />
+      <div className="loom-auth-orbit loom-auth-orbit--thread-two" />
+      <div className="loom-auth-nucleus loom-auth-checking__nucleus left-1/2 top-1/2">
+        <img src="/loom-icon.png" alt="" className="size-full rounded-xl object-cover" />
+      </div>
+      {AGENT_AVATAR_STYLES.slice(0, 4).map((style, index) => (
+        <span
+          key={style.id}
+          ref={(element) => { faceRefs.current[index] = element; }}
+          className="loom-auth-yarn loom-auth-checking__yarn"
+        >
+          <AgentAvatar
+            name={`Agent sign-in face ${index + 1}`}
+            avatarStyle={style.id}
+            color={YARN_COLORS[index * 3].value}
+            size={34}
+            className="rounded-full border-2 border-background bg-background shadow-lg"
+          />
+        </span>
+      ))}
+    </div>
+  );
+}
 
 const MessageMarkdown = memo(function MessageMarkdown({ text }: { text: string }) {
   return (
@@ -143,7 +228,6 @@ type Run = {
   response_time_ms?: number;
 };
 
-const modelShort = (m?: string | null) => (m || "").replace(/^[^/]+\//, "");
 const TEAM_ROUTING_SKILL_ID = "team-chat-routing-orchestration";
 
 function googleOAuthErrorMessage(code: string, purpose: "sign-in" | "link"): string {
@@ -172,11 +256,11 @@ function friendlyError(message: unknown): string {
   if (/402|payment required|weight_exceeds_budget|credits|budget/.test(low))
     return "This model needs more provider credits for the requested response. Add credits with your provider, choose a lower-cost model, or reduce the response length in Settings.";
   if (/401|403|unauthorized|forbidden|invalid.*key/.test(low))
-    return "The provider rejected the api key. Check the key and its access to this model in Providers and Yarns.";
+    return "The provider rejected the api key. Check the key and its access to this model in Providers and Agents.";
   if (/429|rate.?limit|too many requests/.test(low))
     return "The provider is receiving requests too quickly. Wait a moment and try again.";
   if (/404|not found/.test(low))
-    return "The provider could not find this model or api endpoint. Check the model and provider url in Providers and Yarns.";
+    return "The provider could not find this model or api endpoint. Check the model and provider url in Providers and Agents.";
   if (/api http|provider|request failed|cannot reach/.test(low))
     return "The provider could not complete this request. Check its connection and settings, then try again.";
   return raw.length > 260 ? `${raw.slice(0, 257)}…` : raw;
@@ -309,6 +393,15 @@ export default function App() {
   });
   const [browserTabActive, setBrowserTabActive] = useState(false);
   const [terminalOpen, setTerminalOpen] = useState(false);
+  const [workspaceToolsOpen, setWorkspaceToolsOpen] = useState(false);
+  useEffect(() => {
+    if (!workspaceToolsOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setWorkspaceToolsOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [workspaceToolsOpen]);
   const [megathreadPetOpen, setMegathreadPetOpen] = useState(false);
   const [browserHandoffs, setBrowserHandoffs] = useState<BrowserHandoffRequest[]>([]);
   const [resolvingBrowserHandoffs, setResolvingBrowserHandoffs] = useState<string[]>([]);
@@ -347,6 +440,7 @@ export default function App() {
   const [externalAuthPurpose, setExternalAuthPurpose] = useState<"sign-in" | "link">("sign-in");
   const [externalAuthMessage, setExternalAuthMessage] = useState("");
   const [pendingSidebarConfirmation, setPendingSidebarConfirmation] = useState<SidebarConfirmation | null>(null);
+  const [openSidebarMenuId, setOpenSidebarMenuId] = useState<string | null>(null);
   const [sidebarConfirmationBusy, setSidebarConfirmationBusy] = useState(false);
   const [sidebarConfirmationError, setSidebarConfirmationError] = useState("");
   const [keepYarnSharedMemory, setKeepYarnSharedMemory] = useState(true);
@@ -354,6 +448,10 @@ export default function App() {
 
   // agent selection
   const [agentId, setAgentId] = useState<string>("");
+  const [launcherSpecialAgentId, setLauncherSpecialAgentId] = useState(() => {
+    try { return localStorage.getItem("loom.special-yarn-launcher") || "loom-megathread"; }
+    catch { return "loom-megathread"; }
+  });
   const [teamMode, setTeamMode] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [teamIds, setTeamIds] = useState<string[]>([]);
@@ -365,7 +463,11 @@ export default function App() {
   const [teamChatOnlyMemory, setTeamChatOnlyMemory] = useState(false);
   const [teamSettingsOpen, setTeamSettingsOpen] = useState(false);
   const [agentSettingsOpen, setAgentSettingsOpen] = useState(false);
+  const [chatSettingsTitle, setChatSettingsTitle] = useState("");
+  const [chatSettingsInstructions, setChatSettingsInstructions] = useState("");
+  const [chatSettingsWorkspace, setChatSettingsWorkspace] = useState("");
   const [savingTeamSettings, setSavingTeamSettings] = useState(false);
+  const [savingChatSettings, setSavingChatSettings] = useState(false);
 
   // team streaming
   const [runs, setRuns] = useState<Record<string, Run>>({});
@@ -539,6 +641,25 @@ export default function App() {
 
   const agents = state?.agents || [];
   const regularAgents = agents.filter((agent) => !agent.is_special);
+  const specialAgents = useMemo(() => agents.filter((agent) => agent.is_special), [agents]);
+  const launcherSpecialAgent = specialAgents.find((agent) => agent.id === launcherSpecialAgentId)
+    || specialAgents.find((agent) => agent.id === "loom-megathread")
+    || specialAgents[0];
+  useEffect(() => {
+    if (specialAgents.length === 0) return;
+    if (specialAgents.some((agent) => agent.id === launcherSpecialAgentId)) return;
+    const preferred = specialAgents.find((agent) => agent.id === "loom-megathread") || specialAgents[0];
+    setLauncherSpecialAgentId(preferred.id);
+    try { localStorage.setItem("loom.special-yarn-launcher", preferred.id); } catch { /* preference is optional */ }
+  }, [specialAgents, launcherSpecialAgentId]);
+  useEffect(() => {
+    const syncLauncher = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail;
+      if (typeof id === "string") setLauncherSpecialAgentId(id);
+    };
+    window.addEventListener("loom:special-yarn-launcher", syncLauncher);
+    return () => window.removeEventListener("loom:special-yarn-launcher", syncLauncher);
+  }, []);
   const localAccessAgents = useMemo(
     () => agents.filter((agent) => agent.local_access_enabled === true
       && (!agent.is_special || agent.id === "loom-megathread")),
@@ -687,7 +808,7 @@ export default function App() {
         setRouteHash(h);
         if (h === "#/settings") setView("settings");
         else if (h === "#/team/new") setView("team-setup");
-        else if (h === "#/providers" || h === "#/yarns") setView("providers");
+        else if (h === "#/providers" || h === "#/agents" || h === "#/yarns") setView("providers");
         else if (h === "#/integrations" || h === "#/integrations/skills" || h === "#/integrations/agents") setView("integrations");
         else if (h.startsWith("#/integrations/")) setView("integration-detail");
         else if (h === "#/account") setView("account");
@@ -748,7 +869,7 @@ export default function App() {
       setRouteHash(hash);
       if (hash === "#/settings") setView("settings");
       else if (hash === "#/team/new") setView("team-setup");
-      else if (hash === "#/providers" || hash === "#/yarns") setView("providers");
+      else if (hash === "#/providers" || hash === "#/agents" || hash === "#/yarns") setView("providers");
       else if (hash === "#/integrations" || hash === "#/integrations/skills" || hash === "#/integrations/agents") setView("integrations");
       else if (hash.startsWith("#/integrations/")) setView("integration-detail");
       else if (hash === "#/account") setView("account");
@@ -783,7 +904,7 @@ export default function App() {
         : view === "team-setup"
           ? "#/team/new"
         : view === "providers"
-          ? routeHash === "#/yarns" ? "#/yarns" : "#/providers"
+          ? routeHash === "#/agents" || routeHash === "#/yarns" ? "#/agents" : "#/providers"
           : view === "integrations"
             ? routeHash === "#/integrations/skills" || routeHash === "#/integrations/agents" ? routeHash : "#/integrations"
             : view === "integration-detail"
@@ -822,6 +943,9 @@ export default function App() {
         setTeamChatOnlyMemory(res.team_settings?.chat_only_memory || false);
         setTeamSettingsOpen(false);
         setAgentSettingsOpen(false);
+        setChatSettingsTitle(res.conversation.title || "");
+        setChatSettingsInstructions(res.conversation.system_prompt || "");
+        setChatSettingsWorkspace(res.conversation.workspace || "");
         setTeamIds(res.conversation.is_team ? res.team_settings?.roster_ids || [] : []);
         if (res.conversation.is_team && res.team_settings?.lead_agent_id) setLeadId(res.team_settings.lead_agent_id);
         const meta = res.conversation.meta
@@ -1018,6 +1142,9 @@ export default function App() {
     setTeamChatOnlyMemory(false);
     setTeamSettingsOpen(false);
     setAgentSettingsOpen(false);
+    setChatSettingsTitle("");
+    setChatSettingsInstructions("");
+    setChatSettingsWorkspace("");
     setAgentId(state?.settings.default_agent_id || agents[0]?.id || "");
     setView("chat");
     taRef.current?.focus();
@@ -1025,7 +1152,7 @@ export default function App() {
 
   const startYarnCreation = () => {
     setCreateYarnRequested(true);
-    navigateProviders("#/yarns");
+    navigateProviders("#/agents");
   };
 
   const startNewTeamSetup = () => {
@@ -1056,14 +1183,47 @@ export default function App() {
     setView("team-setup");
   };
 
-  const chooseAgent = async (id: string) => {
+  const chooseAgent = (id: string) => {
     setAgentId(id);
     if (!active?.is_team) setTeamMode(false);
-    if (activeId) {
-      await api.update(activeId, { agent_id: id }).catch(() => {});
-      setActive((a) =>
-        a ? { ...a, meta: JSON.stringify({ agent_id: id }) } : a,
-      );
+  };
+
+  const saveChatSettings = async () => {
+    if (savingChatSettings) return;
+    setSavingChatSettings(true);
+    try {
+      let conversationId = activeId;
+      if (!conversationId) {
+        const created = await api.create({
+          title: chatSettingsTitle.trim() || "New chat",
+          agent_id: agentId || selectedAgent?.id,
+          workspace: chatSettingsWorkspace || state?.settings.workspace || state?.home,
+        });
+        conversationId = created.conversation.id;
+        activeIdRef.current = conversationId;
+        setActiveId(conversationId);
+        setTeamMode(false);
+      }
+      if (conversationId) {
+        await api.update(conversationId, {
+          title: chatSettingsTitle.trim() || active?.title || "New chat",
+          agent_id: agentId,
+          system_prompt: chatSettingsInstructions,
+          workspace: chatSettingsWorkspace,
+        });
+        const refreshed = await api.conversation(conversationId);
+        setActive(refreshed.conversation);
+        setMessages(refreshed.messages);
+        setChatSettingsTitle(refreshed.conversation.title || "");
+        setChatSettingsInstructions(refreshed.conversation.system_prompt || "");
+        setChatSettingsWorkspace(refreshed.conversation.workspace || "");
+        await loadConversations(search);
+      }
+      setAgentSettingsOpen(false);
+    } catch (e: any) {
+      notifyError(e?.message || "Could not save chat settings.");
+    } finally {
+      setSavingChatSettings(false);
     }
   };
 
@@ -1084,7 +1244,7 @@ export default function App() {
   }, [view, screenSession.running, screenSession.stop]);
 
   const openAgentChatImpl = async (agent: Agent) => {
-    if (agent.is_special) {
+    if (agent.id === "loom-megathread") {
       await latestMegathreadOpenerRef.current();
       return;
     }
@@ -1147,7 +1307,7 @@ export default function App() {
     if (savingTeamSettings) return;
     const keepSettingsOpen = teamSettingsOpen;
     if (teamIds.length === 0) {
-      notifyError("Select at least one Yarn for this team.");
+      notifyError("Select at least one Agent for this team.");
       return;
     }
     setSavingTeamSettings(true);
@@ -1248,12 +1408,12 @@ export default function App() {
     }
     if (agents.length === 0) {
       setView("providers");
-      notifyError("Add a provider and a Yarn first.");
+      notifyError("Add a provider and an Agent first.");
       return;
     }
     if (!selectedAgent) {
       setView("providers");
-      notifyError("Choose a Yarn first.");
+      notifyError("Choose an Agent first.");
       return;
     }
     const typedMention = text.trimStart().startsWith("@");
@@ -1266,22 +1426,22 @@ export default function App() {
     // autocomplete selection for a later teammate must not reverse a handoff.
     const targetAgent = typedAgent || suggestionAgent || selectedAgent;
     if (screenSession.running && !teamMode && targetAgent.id !== screenAgentIds[0]) {
-      notifyError("This screen session is scoped to the selected Yarn. Stop it or open a chat with the mentioned Yarn.");
+      notifyError("This screen session is scoped to the selected Agent. Stop it or open a chat with the mentioned Agent.");
       return;
     }
     if (typedMention && !suggestionAgent && !typedAgent) {
-      const audience = teamMode ? "this team's roster" : "your configured Yarns";
+      const audience = teamMode ? "this team's roster" : "your configured Agents";
       notifyError(`I couldn't match “${text.trimStart().slice(1).split(/[,:\n]/, 1)[0].trim()}” to ${audience}. Select one from the @ suggestions.`);
       return;
     }
     const explicitAgent = !!suggestionAgent || !!typedAgent;
     const team = teamMode;
     if (team && teamIds.length === 0) {
-      notifyError("This team has no selected Yarns. Open team settings and choose its roster.");
+      notifyError("This team has no selected Agents. Open team settings and choose its roster.");
       return;
     }
     if (team && explicitAgent && !teamIds.includes(targetAgent.id)) {
-      notifyError("That Yarn is not part of this team's roster.");
+      notifyError("That Agent is not part of this team's roster.");
       return;
     }
     const routeAgent = typedAgent || suggestionAgent;
@@ -1291,7 +1451,7 @@ export default function App() {
       : text;
     if (!team && !targetAgent.model) {
       setView("providers");
-      notifyError("This Yarn has no model. Fix it in Providers.");
+      notifyError("This Agent has no model. Fix it in Providers.");
       return;
     }
 
@@ -1326,6 +1486,20 @@ export default function App() {
     let gotDone = false;
     let gotText = false;
     let gotAgentError = false;
+    let requestStarted = false;
+    let restoredUnsentDraft = false;
+    const restoreUnsentDraft = (reason = "The message was not sent.") => {
+      if (requestStarted || restoredUnsentDraft || runTokenRef.current !== runId || activeIdRef.current !== activeId) return;
+      restoredUnsentDraft = true;
+      setMessages((current) => current.map((message) => message.id === optimisticId
+        ? { ...message, meta: JSON.stringify({ ...(metaOf(message) || {}), failed: true, failure_reason: reason }) }
+        : message));
+      setDraftSeed({ id: Date.now(), text });
+      setAttachments((current) => {
+        const existingPaths = new Set(current.map((attachment) => attachment.path));
+        return [...current, ...atts.filter((attachment) => !existingPaths.has(attachment.path))];
+      });
+    };
     let lastEventAt = Date.now();
     let watchdog = 0;
     const streamSilenceTimeoutMs = 6 * 60 * 1000;
@@ -1337,6 +1511,7 @@ export default function App() {
         gotError =
           "The model sent nothing for 6 minutes, so I stopped waiting. Try another model or provider.";
         setError(gotError);
+        restoreUnsentDraft(gotError);
         controller.abort();
       }, streamSilenceTimeoutMs);
     };
@@ -1384,9 +1559,10 @@ export default function App() {
           });
           break;
         case "mcp_unavailable":
-          notifyError(ev.message || "The built-in MCP server is unavailable; this Yarn will continue without live tool access.");
+          notifyError(ev.message || "The built-in MCP server is unavailable; this Agent will continue without live tool access.");
           break;
         case "start":
+          requestStarted = true;
           createdId = ev.conversation_id;
           setBusyConversationId(ev.conversation_id);
           if (activeIdRef.current === null || activeIdRef.current === ev.conversation_id) {
@@ -1438,12 +1614,11 @@ export default function App() {
           setStreamText((s) => s + ev.text);
           break;
         case "reasoning":
-          gotText = true;
           setReasoning((s) => s + ev.text);
           break;
         case "handoff": {
           const handoffAgent = ev.agent;
-          setHandoffName(handoffAgent?.name || "another Yarn");
+          setHandoffName(handoffAgent?.name || "another Agent");
           if (ev.team && handoffAgent?.id) {
             setMessages((current) =>
               current.map((message) =>
@@ -1456,7 +1631,7 @@ export default function App() {
               ...r,
               [handoffAgent.id]: r[handoffAgent.id] || {
                 agent_id: handoffAgent.id,
-                name: handoffAgent.name || "Yarn",
+                name: handoffAgent.name || "Agent",
                 color: handoffAgent.color || "var(--primary)",
                 text: "",
                 reasoning: "",
@@ -1478,7 +1653,6 @@ export default function App() {
           });
           break;
         case "agent_reasoning":
-          gotText = true;
           setRuns((r) => {
             const cur = r[ev.agent_id];
             if (!cur) return r;
@@ -1534,7 +1708,6 @@ export default function App() {
           setLeadRun((l) => (l ? { ...l, text: l.text + ev.text } : l));
           break;
         case "lead_reasoning":
-          gotText = true;
           setLeadRun((l) =>
             l ? { ...l, reasoning: l.reasoning + ev.text } : l,
           );
@@ -1551,7 +1724,7 @@ export default function App() {
           );
           break;
         case "done":
-          // Keep the Yarn's final answer visible after browser exploration.
+          // Keep the Agent's final answer visible after browser exploration.
           setBrowserTabActive(false);
           gotDone = true;
           if (typeof ev.text === "string" && ev.text.trim()) gotText = true;
@@ -1584,6 +1757,7 @@ export default function App() {
           setBrowserTabActive(false);
           gotError = friendlyError(ev.message || "request failed");
           setError(gotError);
+          restoreUnsentDraft(gotError);
           break;
       }
     };
@@ -1623,6 +1797,8 @@ export default function App() {
             attachments: atts,
             max_tokens: state?.settings.max_tokens,
             workspace: active?.workspace || state?.settings.workspace || null,
+            title: chatSettingsTitle.trim() || undefined,
+            system_prompt: chatSettingsInstructions || undefined,
             screen_session_id: screenSession.ready ? screenSession.session?.id : undefined,
           },
           onEvent,
@@ -1631,16 +1807,18 @@ export default function App() {
       }
     } catch (e: any) {
       if (e.name !== "AbortError") {
-        setError(e.message || String(e));
+        gotError = friendlyError(e.message || String(e));
+        setError(gotError);
+        restoreUnsentDraft(gotError);
       }
     } finally {
       window.clearTimeout(watchdog);
       if (runTokenRef.current === runId) {
         setBrowserTabActive(false);
         if (!gotDone && !gotError && !controller.signal.aborted) {
-          setError(
-            "The connection closed before the model finished. Nothing was saved; try again.",
-          );
+          gotError = "The connection closed before the model finished. Nothing was saved; try again.";
+          setError(gotError);
+          restoreUnsentDraft(gotError);
         }
         if (abortRef.current === controller) abortRef.current = null;
         setBusy(false);
@@ -1861,7 +2039,7 @@ export default function App() {
     const out: { label: string; items: Conversation[] }[] = [];
     for (const c of conversations) {
       if (directAgentIdOf(c)) continue;
-      const label = c.is_team ? "Yarn teams" : "One-to-one chats";
+      const label = c.is_team ? "Agent teams" : "One-to-one chats";
       let g = out.find((x) => x.label === label);
       if (!g) {
         g = { label, items: [] };
@@ -1900,19 +2078,19 @@ export default function App() {
   const navVariant = (activeView: View) =>
     view === activeView || (activeView === "integrations" && view === "integration-detail") ? "secondary" : "ghost";
 
-  const chatTitle = (isDirectAgentChat ? directAgent?.name : active?.title)
+  const chatTitle = (active?.title || (isDirectAgentChat ? directAgent?.name : undefined))
     || (showTeamSettings ? teamTitle || "New team chat" : "New chat");
   const basePageTitle = view === "team-setup"
     ? "Set up a team chat"
     : view === "providers"
-      ? routeHash === "#/yarns" ? "Yarns" : "Providers"
+      ? routeHash === "#/agents" || routeHash === "#/yarns" ? "Agents" : "Providers"
       : view === "integrations" || view === "integration-detail"
         ? routeHash === "#/integrations/skills"
           ? "Skills"
           : routeHash === "#/integrations/agents"
-            ? "Yarns"
+            ? "Agents"
           : view === "integration-detail"
-            ? routeHash.startsWith("#/integrations/skills/") ? "Skill details" : routeHash.startsWith("#/integrations/agents/") ? "Megathread settings" : routeHash === "#/integrations/github" ? "GitHub" : "Integration details"
+            ? routeHash.startsWith("#/integrations/skills/") ? "Skill details" : routeHash.startsWith("#/integrations/agents/") ? "Loom Assistant settings" : routeHash === "#/integrations/github" ? "GitHub" : "Integration details"
             : "Integrations"
         : view === "settings"
           ? "Settings"
@@ -1949,7 +2127,7 @@ export default function App() {
       setMegathreadPetOpen(visible);
       return true;
     } catch (reason: any) {
-      notifyError(typeof reason === "string" ? reason : reason?.message || "Could not open the Megathread pet window.");
+      notifyError(typeof reason === "string" ? reason : reason?.message || "Could not open the Loom Assistant window.");
       return false;
     }
   };
@@ -1957,14 +2135,14 @@ export default function App() {
   const openMegathread = async () => {
     try {
       if (!isTauri()) {
-        notifyError("Megathread's on-screen pet is available in the Loom desktop app.");
+        notifyError("Loom Assistant's floating window is available in the Loom desktop app.");
         return;
       }
       await api.ensureMegathreadAgent();
       setState(await api.state());
       await setMegathreadPetVisible(true);
     } catch (reason: any) {
-      notifyError(typeof reason === "string" ? reason : reason?.message || "Megathread needs a configured provider and Yarn first.");
+      notifyError(typeof reason === "string" ? reason : reason?.message || "Loom Assistant needs a configured provider and Agent first.");
     }
   };
   latestMegathreadOpenerRef.current = openMegathread;
@@ -2020,8 +2198,8 @@ export default function App() {
 
   if (!authReady) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 bg-background text-sm text-muted-foreground" role="status" aria-live="polite">
-        <Loader2 className="size-5 animate-spin" />
+      <div className="loom-auth-checking bg-background text-sm text-muted-foreground" role="status" aria-live="polite">
+        <AuthCheckingAnimation />
         <span>Checking your sign-in…</span>
       </div>
     );
@@ -2065,7 +2243,7 @@ export default function App() {
   }
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden p-2.5">
+    <div className="loom-app-shell flex h-full w-full flex-col overflow-hidden p-2.5">
       {toastError && (
         <div className="pointer-events-none fixed right-5 top-5 z-[100] w-[min(24rem,calc(100vw-2.5rem))]">
           <Alert variant="destructive" className="pointer-events-auto flex items-start justify-between gap-2">
@@ -2084,29 +2262,45 @@ export default function App() {
           </Alert>
         </div>
       )}
-      <header className="flex h-11 min-w-0 shrink-0 items-center gap-1 overflow-hidden rounded-lg border border-border bg-background/90 px-0.5 shadow-sm backdrop-blur-md">
+      <header className="loom-toolbar flex h-12 min-w-0 shrink-0 items-center gap-1 overflow-hidden rounded-[22px] border border-border/50 bg-card/90 px-1 shadow-[0_8px_30px_rgba(0,0,0,.10)] backdrop-blur-xl">
         <div
-          className={`flex shrink-0 items-center ${sidebarCollapsed ? "w-[52px]" : "w-[264px]"}`}
+          className={`loom-toolbar-leading flex shrink-0 items-center ${sidebarCollapsed ? "w-[52px]" : "w-[264px]"}`}
           role="group"
           aria-label="Loom and sidebar controls"
         >
-          <div className={`flex shrink-0 items-center ${sidebarCollapsed ? "pl-0.5" : "gap-2 pl-1.5"}`}>
-            <img src="/loom-icon.png" alt="" className={`${sidebarCollapsed ? "size-5" : "size-6"} rounded-md object-cover`} />
-            {!sidebarCollapsed && <span className="text-sm font-semibold tracking-tight">Loom</span>}
-          </div>
-          <div className="min-w-0 flex-1" />
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className={sidebarCollapsed ? "size-7 shrink-0" : "shrink-0"}
-            onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
-            title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-            aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-          >
-            {sidebarCollapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
-          </Button>
+          {sidebarCollapsed ? (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="loom-sidebar-mark group relative ml-1 size-7 shrink-0"
+              onClick={() => setSidebarCollapsed(false)}
+              title="Expand sidebar"
+              aria-label="Expand sidebar"
+            >
+              <img src="/loom-icon.png" alt="" className="loom-sidebar-mark__logo size-5 rounded-md object-cover" />
+              <PanelLeftOpen className="loom-sidebar-mark__expand" aria-hidden="true" />
+            </Button>
+          ) : (
+            <>
+              <div className="flex shrink-0 items-center gap-2 pl-1.5">
+                <img src="/loom-icon.png" alt="" className="size-6 rounded-md object-cover" />
+                <span className="text-sm font-semibold tracking-tight">Loom</span>
+              </div>
+              <div className="min-w-0 flex-1" />
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="shrink-0"
+                onClick={() => setSidebarCollapsed(true)}
+                title="Collapse sidebar"
+                aria-label="Collapse sidebar"
+              >
+                <PanelLeftClose />
+              </Button>
+            </>
+          )}
         </div>
-        <div role="separator" aria-orientation="vertical" className="-ml-1 h-5 w-px shrink-0 bg-border" />
+        <div role="separator" aria-orientation="vertical" className="-ml-1 h-5 w-px shrink-0 bg-border/70" />
         <div className="flex shrink-0 items-center gap-0.5" aria-label="Page navigation">
           <Button
             variant="ghost"
@@ -2130,7 +2324,7 @@ export default function App() {
           </Button>
         </div>
         <div id="workspace-page-title" className="flex min-w-0 items-center" role="heading" aria-level={1}>
-          <div className="flex min-w-0 max-w-[420px] items-center rounded-md border border-border/70 bg-secondary/75 px-2.5 py-1 shadow-sm">
+          <div className="flex min-w-0 max-w-[420px] items-center rounded-full border border-border/50 bg-secondary/60 px-3 py-1 shadow-sm shadow-black/[.025]">
             {view === "chat" && editingTitle && active && !isDirectAgentChat ? (
               <Input
                 autoFocus
@@ -2165,44 +2359,11 @@ export default function App() {
         <div className="ml-auto flex shrink-0 items-center gap-1">
           {view === "chat" && (
             <div className="flex shrink-0 items-center gap-1">
-              {!showTeamSettings && selectedAgent && (
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <AgentIdentity
-                    agent={selectedAgent}
-                    onOpenAgent={openAgentChat}
-                    showModel
-                    variant="chip"
-                    className="max-w-[190px]"
-                  />
-                  {!isDirectAgentChat && (
-                    <Select
-                      value={selectedAgent.id}
-                      onValueChange={(value) => {
-                        if (value) void chooseAgent(value);
-                      }}
-                    >
-                      <SelectTrigger size="sm" className="w-8 px-1" title="Change active Yarn" aria-label="Change active Yarn">
-                        <SelectValue className="sr-only" />
-                      </SelectTrigger>
-                      <SelectContent
-                        style={{ minWidth: "20rem", maxWidth: "calc(100vw - 2rem)" }}
-                      >
-                        {regularAgents.map((a) => (
-                          <SelectItem key={a.id} value={a.id}>
-                            <AgentIdentity agent={a} showModel />
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  )}
-                </div>
-              )}
-
               {showTeamSettings && (
                 <div className="flex max-w-[310px] items-center gap-2 text-sm text-muted-foreground">
-                  <span className="shrink-0">{teamCount} {teamCount === 1 ? "Yarn" : "Yarns"} · lead</span>
+                  <span className="shrink-0">{teamCount} {teamCount === 1 ? "Agent" : "Agents"} · lead</span>
                   {agents.find((a) => a.id === currentLeadId) ? (
-                    <AgentIdentity agent={agents.find((a) => a.id === currentLeadId)} onOpenAgent={openAgentChat} showModel />
+                    <AgentIdentity agent={agents.find((a) => a.id === currentLeadId)} onOpenAgent={openAgentChat} />
                   ) : "—"}
                 </div>
               )}
@@ -2220,13 +2381,13 @@ export default function App() {
                 </Button>
               )}
 
-              {directAgent && (
+              {!showTeamSettings && (
                 <Button
                   variant={agentSettingsOpen ? "secondary" : "ghost"}
                   size="icon-sm"
                   onClick={() => setAgentSettingsOpen((open) => !open)}
-                  title={agentSettingsOpen ? "Close Yarn settings" : "Open Yarn settings"}
-                  aria-label={agentSettingsOpen ? "Close Yarn settings" : "Open Yarn settings"}
+                  title={agentSettingsOpen ? "Close chat settings" : "Open chat settings"}
+                  aria-label={agentSettingsOpen ? "Close chat settings" : "Open chat settings"}
                   aria-expanded={agentSettingsOpen}
                 >
                   {agentSettingsOpen ? <PanelRightClose /> : <PanelRightOpen />}
@@ -2248,52 +2409,85 @@ export default function App() {
             </div>
           )}
           <div ref={setToolbarActionsTarget} className="flex shrink-0 items-center gap-1" />
-          {isTauri() && (
-            <>
-              <div role="separator" aria-orientation="vertical" className="mx-1 h-5 w-px shrink-0 bg-border" />
-              <Button
-                type="button"
-                variant={terminalOpen ? "secondary" : "ghost"}
-                size="sm"
-                className={`h-8 shrink-0 gap-1.5 border ${terminalOpen ? "border-primary/30 shadow-sm" : "border-transparent"}`}
-                onClick={() => void openTerminal()}
-                aria-label="Open Loom Terminal"
-                title="Loom Terminal"
-              >
-                <Terminal /> <span>Terminal</span>
-              </Button>
-              <Button
-                type="button"
-                variant={browserTabActive ? "secondary" : "ghost"}
-                size="sm"
-                className={`h-8 shrink-0 gap-1.5 border ${browserTabActive ? "border-primary/30 shadow-sm" : "border-transparent"}`}
-                onClick={openBrowserTab}
-                aria-current={browserTabActive ? "page" : undefined}
-                aria-label="Open Loom Browser tab"
-                title="Loom Browser"
-              >
-                <Globe2 /> <span>Browser</span>
-              </Button>
-              {browserState.open && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  className="size-7 shrink-0"
-                  onClick={() => void closeBrowser()}
-                  aria-label="Close Loom Browser"
-                  title="Close Loom Browser"
-                >
-                  <X />
-                </Button>
-              )}
-            </>
-          )}
+          <Button
+            type="button"
+            variant={workspaceToolsOpen || terminalOpen || browserTabActive ? "secondary" : "ghost"}
+            size="icon-sm"
+            onClick={() => setWorkspaceToolsOpen((open) => !open)}
+            aria-label="Open workspace tools"
+            aria-expanded={workspaceToolsOpen}
+            aria-controls={workspaceToolsOpen ? "loom-workspace-tools" : undefined}
+            title="Workspace tools"
+          >
+            <MoreHorizontal />
+          </Button>
         </div>
       </header>
+      {workspaceToolsOpen && (
+        <div className="loom-workspace-drawer fixed inset-0 z-[90]">
+          <button
+            type="button"
+            className="loom-workspace-drawer__scrim absolute inset-0 bg-black/35 backdrop-blur-[2px]"
+            aria-label="Close workspace tools"
+            onClick={() => setWorkspaceToolsOpen(false)}
+          />
+          <aside id="loom-workspace-tools" role="dialog" aria-modal="true" aria-labelledby="loom-workspace-tools-title" className="loom-workspace-drawer__panel absolute inset-y-0 right-0 flex w-[min(24rem,92vw)] flex-col border-l border-border/60 bg-card/95 p-5 shadow-2xl backdrop-blur-2xl">
+            <div className="mb-6 flex items-start justify-between gap-4 border-b border-border/60 pb-4">
+              <div>
+                <h2 id="loom-workspace-tools-title" className="text-lg font-semibold tracking-tight">Quick access</h2>
+                <p className="mt-1 text-sm text-muted-foreground">Your Agent and workspace tools.</p>
+              </div>
+              <Button variant="ghost" size="icon-sm" onClick={() => setWorkspaceToolsOpen(false)} aria-label="Close workspace tools">
+                <X />
+              </Button>
+            </div>
+            <div className="space-y-5">
+              {launcherSpecialAgent && (
+                <section aria-label="Assistant">
+                  <h3 className="mb-2 px-2 text-xs font-medium text-muted-foreground">Assistant</h3>
+                  <button type="button" className="loom-workspace-drawer__item" onClick={() => { setWorkspaceToolsOpen(false); openAgentChat(launcherSpecialAgent); }}>
+                    <Sparkles />
+                    <span className="min-w-0 flex-1 text-left">
+                      <span className="block truncate text-sm font-medium">{launcherSpecialAgent.name}</span>
+                      <span className="block text-xs text-muted-foreground">Desktop and general assistance</span>
+                    </span>
+                    <ArrowRight className="size-4 text-muted-foreground" />
+                  </button>
+                </section>
+              )}
+              {isTauri() && (
+                <section aria-label="Workspace tools">
+                  <h3 className="mb-2 px-2 text-xs font-medium text-muted-foreground">Workspace tools</h3>
+                  <button type="button" className="loom-workspace-drawer__item" onClick={() => { setWorkspaceToolsOpen(false); void openTerminal(); }}>
+                    <Terminal />
+                    <span className="min-w-0 flex-1 text-left">
+                      <span className="block text-sm font-medium">Terminal</span>
+                      <span className="block text-xs text-muted-foreground">{terminalOpen ? "Open" : "Run commands"}</span>
+                    </span>
+                    {terminalOpen && <span className="size-2 rounded-full bg-primary" aria-label="Open" />}
+                  </button>
+                  <button type="button" className="loom-workspace-drawer__item" onClick={() => { setWorkspaceToolsOpen(false); openBrowserTab(); }}>
+                    <Globe2 />
+                    <span className="min-w-0 flex-1 text-left">
+                      <span className="block text-sm font-medium">Browser</span>
+                      <span className="block truncate text-xs text-muted-foreground">{browserState.open ? browserState.title || "Open browser" : "Browse and sign in to sites"}</span>
+                    </span>
+                    {browserTabActive && <span className="size-2 rounded-full bg-primary" aria-label="Active" />}
+                  </button>
+                  {browserState.open && (
+                    <button type="button" className="loom-workspace-drawer__item loom-workspace-drawer__item--quiet" onClick={() => { setWorkspaceToolsOpen(false); void closeBrowser(); }}>
+                      <X /><span className="text-sm font-medium">Close Browser</span>
+                    </button>
+                  )}
+                </section>
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
       <div className="flex min-h-0 flex-1 gap-3 pt-3">
       {/* sidebar */}
-      <aside className={`flex shrink-0 flex-col overflow-hidden rounded-lg border border-border bg-sidebar text-sidebar-foreground ${sidebarCollapsed ? "w-14" : "w-[268px]"}`}>
+      <aside data-collapsed={sidebarCollapsed} className={`loom-sidebar-shell flex shrink-0 flex-col overflow-hidden rounded-[26px] border border-sidebar-border/55 bg-sidebar text-sidebar-foreground shadow-[0_16px_42px_rgba(0,0,0,.12)] transition-[width] duration-300 ease-[cubic-bezier(.4,0,.2,1)] motion-reduce:transition-none ${sidebarCollapsed ? "w-14" : "w-[268px]"}`}>
         <div className={`${sidebarCollapsed ? "px-2 pb-2 pt-3" : "px-3 pb-2 pt-3"}`}>
           {sidebarCollapsed ? (
             <NewChatMenu
@@ -2335,7 +2529,11 @@ export default function App() {
           )}
         </div>
 
-        {!sidebarCollapsed && <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+        <div
+          aria-hidden={sidebarCollapsed}
+          inert={sidebarCollapsed}
+          className={`loom-sidebar-content min-h-0 flex-1 overflow-y-auto px-2 pb-2 ${sidebarCollapsed ? "pointer-events-none -translate-x-2 opacity-0" : "translate-x-0 opacity-100"}`}
+        >
           {groups.length === 0 && regularAgents.length === 0 && (
             <div className="px-3 py-8 text-center text-sm text-muted-foreground">
               No chats yet
@@ -2344,7 +2542,7 @@ export default function App() {
           {yarnChatItems.length > 0 && (
             <div className="mb-2">
               <div className="px-2 py-1 text-xs font-medium text-muted-foreground">
-                Yarn chats
+                Agent chats
               </div>
               {yarnChatItems.map(({ agent, conversation }) => {
                 const selected = view === "chat" && (
@@ -2353,13 +2551,13 @@ export default function App() {
                 const recentReply = conversation?.last_reply?.trim();
                 const subtitle = recentReply || (conversation ? "No replies yet" : "Start a conversation");
                 return (
-                  <div key={agent.id} className="group relative mb-0.5 rounded-md">
+                  <div key={agent.id} className="loom-chat-list-item group relative mb-1 rounded-xl" data-selected={selected}>
                     <button
                       type="button"
                       onClick={() => void openAgentChat(agent)}
-                      aria-label={`Open ${agent.name} Yarn chat`}
-                      title={`Open ${agent.name} Yarn chat`}
-                      className={`flex min-h-12 w-full items-center gap-2 rounded-md px-2 py-1.5 pr-8 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                      aria-label={`Open ${agent.name} Agent chat`}
+                      title={`Open ${agent.name} Agent chat`}
+                      className={`flex min-h-12 w-full items-center gap-2 rounded-xl px-2.5 py-1.5 pr-8 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                         selected
                           ? "bg-sidebar-accent text-sidebar-accent-foreground"
                           : "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
@@ -2375,7 +2573,7 @@ export default function App() {
                         {conversation && busy && busyConversationId === conversation.id && (
                           <Loader2
                             className="absolute -bottom-1 -right-1 z-10 size-3.5 animate-spin rounded-full bg-background p-0.5 text-primary shadow-sm ring-1 ring-border"
-                            aria-label="Replying in this Yarn chat"
+                            aria-label="Replying in this Agent chat"
                           />
                         )}
                       </span>
@@ -2386,19 +2584,23 @@ export default function App() {
                         </span>
                       </span>
                     </button>
-                    <DropdownMenu>
+                    <DropdownMenu
+                      open={openSidebarMenuId === `agent:${agent.id}`}
+                      onOpenChange={(open) => setOpenSidebarMenuId(open ? `agent:${agent.id}` : null)}
+                    >
                       <DropdownMenuTrigger
                         render={
                           <Button
                             variant="ghost"
                             size="icon-xs"
-                            aria-label={`Options for ${agent.name} Yarn`}
-                            title="Yarn options"
-                            className="absolute right-1 top-1/2 -translate-y-1/2 rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                            aria-label={`Options for ${agent.name} Agent`}
+                            title="Agent options"
+                            data-menu-open={openSidebarMenuId === `agent:${agent.id}` ? "true" : undefined}
+                            className="loom-chat-more-trigger loom-chat-more-trigger--overlay absolute right-1 top-1/2 rounded-md transition-opacity duration-200"
                           />
                         }
                       >
-                        <MoreHorizontal />
+                        <MoreHorizontal animateOnHover={false} animateWhenOpen />
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
                         <DropdownMenuItem
@@ -2414,7 +2616,7 @@ export default function App() {
                               variant="destructive"
                               onClick={() => requestSidebarConfirmation({ kind: "delete-yarn", agent, conversation })}
                             >
-                              <Trash2 /> Delete Yarn
+                              <Trash2 /> Delete Agent
                             </DropdownMenuItem>
                           </>
                         )}
@@ -2433,6 +2635,7 @@ export default function App() {
               {g.items.map((c) => (
                 <div
                   key={c.id}
+                  data-selected={c.id === activeId && view === "chat"}
                   onClick={() => {
                     activeIdRef.current = c.id;
                     setActiveId(c.id);
@@ -2442,7 +2645,7 @@ export default function App() {
                     if (!c.is_team) setTeamIds([]);
                     setView("chat");
                   }}
-                  className={`group relative mb-0.5 flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 ${
+                  className={`loom-chat-list-item group relative mb-1 flex min-h-10 cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 ${
                     c.id === activeId && view === "chat"
                       ? "bg-sidebar-accent text-sidebar-accent-foreground"
                       : "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
@@ -2469,7 +2672,10 @@ export default function App() {
                   <div className="min-w-0 flex-1 truncate text-sm">
                     {c.title}
                   </div>
-                  <DropdownMenu>
+                  <DropdownMenu
+                    open={openSidebarMenuId === `chat:${c.id}`}
+                    onOpenChange={(open) => setOpenSidebarMenuId(open ? `chat:${c.id}` : null)}
+                  >
                     <DropdownMenuTrigger
                       render={
                         <Button
@@ -2479,11 +2685,12 @@ export default function App() {
                           onKeyDown={(e) => e.stopPropagation()}
                           aria-label={`Options for ${c.title}`}
                           title="Chat options"
-                          className="shrink-0 rounded-md opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                          data-menu-open={openSidebarMenuId === `chat:${c.id}` ? "true" : undefined}
+                          className="loom-chat-more-trigger loom-chat-more-trigger--inline shrink-0 rounded-md transition-opacity duration-200"
                         />
                       }
                     >
-                      <MoreHorizontal />
+                      <MoreHorizontal animateOnHover={false} animateWhenOpen />
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
                       <DropdownMenuItem onClick={() => beginRenameConversation(c)}>
@@ -2502,24 +2709,24 @@ export default function App() {
               ))}
             </div>
           ))}
-        </div>}
+        </div>
 
         <div className={`${sidebarCollapsed ? "space-y-1 p-1.5" : "space-y-1 p-2"} mt-auto border-t border-border`}>
           <Button
             variant={navVariant("providers")}
             onClick={() => activateWorkspaceTab("providers")}
             className={`w-full ${sidebarCollapsed ? "justify-center" : "justify-start"}`}
-            title={sidebarCollapsed ? "Providers and Yarns" : undefined}
+            title={sidebarCollapsed ? "Providers and Agents" : undefined}
           >
-            <Server /> {!sidebarCollapsed && "Providers and Yarns"}
+            <Server /> {!sidebarCollapsed && "Providers and Agents"}
           </Button>
           <Button
             variant={navVariant("integrations")}
             onClick={() => activateWorkspaceTab("integrations")}
             className={`w-full ${sidebarCollapsed ? "justify-center" : "justify-start"}`}
-            title={sidebarCollapsed ? "Workshop" : undefined}
+            title={sidebarCollapsed ? "Integrations" : undefined}
           >
-            <Store /> {!sidebarCollapsed && "Workshop"}
+            <Store /> {!sidebarCollapsed && "Integrations"}
           </Button>
           <div className={`flex gap-1 ${sidebarCollapsed ? "flex-col items-center" : "min-w-0 items-center"}`}>
             <div className={sidebarCollapsed ? "w-full" : "min-w-0 flex-1"}>
@@ -2576,7 +2783,7 @@ export default function App() {
       ) : (
       <main
         key={view}
-        className="loom-page-transition relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-background"
+        className="loom-main-pane loom-page-transition relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[28px] border border-border/45 bg-background shadow-[0_20px_64px_rgba(0,0,0,.16)]"
       >
         <ToolbarActionsContext.Provider value={toolbarActionsTarget}>
         <Suspense fallback={<RouteLoading />}>
@@ -2588,6 +2795,7 @@ export default function App() {
               if (!activeId) setAgentId(s.settings.default_agent_id || s.agents[0]?.id || "");
             }}
             onProviders={() => navigateProviders("#/providers")}
+            onIntegrations={() => navigateIntegrations("#/integrations")}
             onOpenAgent={openAgentChat}
           />
         ) : view === "team-setup" ? (
@@ -2665,7 +2873,7 @@ export default function App() {
             {agents.length === 0 && (
               <div className="flex items-center gap-3 border-b border-border bg-muted px-4 py-2 text-sm text-foreground">
                 <span className="min-w-0 flex-1">
-                  No Yarns yet. Add a provider, then create one or more Yarns
+                  No Agents yet. Add a provider, then create one or more Agents
                   on top of it.
                 </span>
                 <Button
@@ -2707,12 +2915,15 @@ export default function App() {
             )}
 
             <div className="relative flex min-h-0 flex-1">
-              <div
+      <div
                 ref={scrollBox}
                 onScroll={onScroll}
-                className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+                className="loom-chat-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain"
               >
-              <div className={`mx-auto w-full max-w-[1040px] px-6 py-7 ${messages.length === 0 && !activeBusy ? "flex min-h-full flex-col" : ""}`}>
+              <div
+                key={activeId || "new-chat"}
+                className={`loom-chat-transition loom-chat-content mx-auto ${messages.length === 0 && !activeBusy ? "flex min-h-full flex-col" : ""}`}
+              >
                 {messages.length === 0 && !activeBusy && (
                   <div className="my-auto flex flex-col items-center justify-center text-center">
                     {(() => {
@@ -2748,7 +2959,7 @@ export default function App() {
                       Your models, on your machine
                     </h1>
                     <p className="mb-6 max-w-[460px] text-sm text-muted-foreground">
-                      Start a one-to-one chat with your default Yarn, or set up
+                      Start a one-to-one chat with your default Agent, or set up
                       a team chat with its own roster, shared guidance, and lead.
                     </p>
                     <div className="grid w-full max-w-[560px] grid-cols-1 gap-2 sm:grid-cols-2">
@@ -2790,7 +3001,7 @@ export default function App() {
                         {mcpActivities.map((activity) => (
                           <div key={activity.call_id} className="flex items-center gap-2 text-xs text-muted-foreground">
                             {activity.status === "running" ? <Loader2 className="size-3 animate-spin" /> : <Plug className="size-3" />}
-                            <span>{activity.agent_id ? agents.find((agent) => agent.id === activity.agent_id)?.name || "Yarn" : "Yarn"}</span>
+                            <span>{activity.agent_id ? agents.find((agent) => agent.id === activity.agent_id)?.name || "Agent" : "Agent"}</span>
                             <span>·</span>
                             <span className="font-medium text-foreground">{activity.tool_name}</span>
                             <Badge variant={activity.status === "completed" ? "outline" : activity.status === "running" ? "secondary" : "destructive"}>
@@ -2814,10 +3025,7 @@ export default function App() {
                         ? `Team of ${teamIds.length}`
                           : handoffName
                             ? `handing off to ${handoffName}`
-                            : selectedAgent?.name || "Yarn"}
-                        <span className="text-muted-foreground">
-                          · {modelShort(selectedAgent?.model)}
-                        </span>
+                            : selectedAgent?.name || "Agent"}
                         <Loader2 className="animate-spin" />
                       </div>
                     )}
@@ -2833,7 +3041,6 @@ export default function App() {
                                 fallbackName={run.name}
                                 fallbackColor={run.color}
                                 onOpenAgent={openAgentChat}
-                                showModel
                                 size="md"
                               />
                               {run.done ? (
@@ -2897,7 +3104,6 @@ export default function App() {
                             fallbackName={leadRun.name}
                             fallbackColor={leadRun.color}
                             onOpenAgent={openAgentChat}
-                            showModel
                             size="md"
                           />
                           {leadRun.done ? (
@@ -2962,8 +3168,8 @@ export default function App() {
             </div>
 
             {/* composer */}
-            <div className="shrink-0 px-4 pb-4">
-              <div className="mx-auto w-full max-w-[1040px]">
+            <div className="loom-composer-dock shrink-0 pb-4 pt-3">
+              <div className="loom-chat-content mx-auto">
                 {attachments.length > 0 && (
                   <div className="mb-2 flex flex-wrap gap-2">
                     {attachments.map((a) => (
@@ -3016,8 +3222,8 @@ export default function App() {
                         <p id="mcp-approval-description" className="mt-1 text-xs text-muted-foreground">
                           {activeMcpApproval.requires_second_approval
                             ? activeMcpSecondStep
-                              ? "First approval recorded. Confirm the same action again to let Megathread proceed."
-                              : `${activeMcpApproval.danger_reason ? `${activeMcpApproval.danger_reason} ` : ""}This Megathread action needs two separate approvals, even when global access is set to Full access.`
+                              ? "First approval recorded. Confirm the same action again to let Loom Assistant proceed."
+                              : `${activeMcpApproval.danger_reason ? `${activeMcpApproval.danger_reason} ` : ""}This Loom Assistant action needs two separate approvals, even when global access is set to Full access.`
                             : activeMcpApproval.danger_reason
                               ? `${activeMcpApproval.danger_reason} This action needs approval in every mode, including Full access.`
                               : activeMcpApproval.read_only
@@ -3029,7 +3235,7 @@ export default function App() {
                             ? " · One approval covers ordinary Local Access for this reply; destructive or sensitive actions still ask separately."
                             : activeMcpApproval.task_approval_label
                               ? ` · Allow once, or grant ${activeMcpApproval.task_approval_label} only for this reply.`
-                              : " · applies to this call only · this Yarn continues after your decision.")}
+                              : " · applies to this call only · this Agent continues after your decision.")}
                         </p>
                         {activeMcpApproval.tool_description?.trim() && (
                           <p className="mt-2 text-sm leading-relaxed">
@@ -3107,55 +3313,79 @@ export default function App() {
                       onAttach={openAttachmentPicker}
                       onSend={sendFromComposer}
                       onStop={stop}
-                      screenSessionControl={(
+                      screenSharing={screenSession.running}
+                      screenShareDisabled={screenSession.busy || !screenSession.capabilities?.supported || (!screenSession.running && !screenAgentsSupportImages)}
+                      onShareScreen={() => void (screenSession.running ? screenSession.stop() : screenSession.start(undefined, false))}
+                      screenSessionControl={screenSession.running ? (
                         <ScreenSessionControl
                           controller={screenSession}
                           canShare={screenAgentsSupportImages}
                           disabled={activeBusy}
                         />
-                      )}
+                      ) : undefined}
                     />
                   </div>
                 </div>
               </div>
             </div>
               </div>
-              {showTeamSettings && teamSettingsOpen && (
-                <TeamChatSettingsDrawer
-                  title={teamTitle || active?.title || ""}
-                  onTitleChange={setTeamTitle}
-                  icon={teamIcon}
-                  onIconChange={setTeamIcon}
-                  color={teamColor}
-                  onColorChange={setTeamColor}
-                  instructions={teamInstructions}
-                  onInstructionsChange={setTeamInstructions}
-                  chatOnlyMemory={teamChatOnlyMemory}
-                  onChatOnlyMemoryChange={setTeamChatOnlyMemory}
-                  globalMemoryEnabled={state?.settings.memory_enabled ?? true}
-                  agents={regularAgents}
-                  onOpenAgent={openAgentChat}
-                  selectedAgentIds={teamIds}
-                  onToggleAgent={(id) => {
-                    setTeamIds((current) => {
-                      if (current.includes(id)) return current.filter((memberId) => memberId !== id);
-                      return current.length >= 4 ? current : [...current, id];
-                    });
-                  }}
-                  leadAgentId={currentLeadId}
-                  onLeadAgentChange={setLeadId}
-                  saving={savingTeamSettings}
-                  onSave={() => void saveTeamSettings()}
-                  onClose={() => setTeamSettingsOpen(false)}
-                />
+              {showTeamSettings && (
+                <div
+                  className={`loom-settings-drawer-slot${teamSettingsOpen ? " is-open" : ""}`}
+                  aria-hidden={!teamSettingsOpen}
+                  inert={!teamSettingsOpen}
+                >
+                  <TeamChatSettingsDrawer
+                    title={teamTitle || active?.title || ""}
+                    onTitleChange={setTeamTitle}
+                    icon={teamIcon}
+                    onIconChange={setTeamIcon}
+                    color={teamColor}
+                    onColorChange={setTeamColor}
+                    instructions={teamInstructions}
+                    onInstructionsChange={setTeamInstructions}
+                    chatOnlyMemory={teamChatOnlyMemory}
+                    onChatOnlyMemoryChange={setTeamChatOnlyMemory}
+                    globalMemoryEnabled={state?.settings.memory_enabled ?? true}
+                    agents={regularAgents}
+                    onOpenAgent={openAgentChat}
+                    selectedAgentIds={teamIds}
+                    onToggleAgent={(id) => {
+                      setTeamIds((current) => {
+                        if (current.includes(id)) return current.filter((memberId) => memberId !== id);
+                        return current.length >= 4 ? current : [...current, id];
+                      });
+                    }}
+                    leadAgentId={currentLeadId}
+                    onLeadAgentChange={setLeadId}
+                    saving={savingTeamSettings}
+                    onSave={() => void saveTeamSettings()}
+                    onClose={() => setTeamSettingsOpen(false)}
+                  />
+                </div>
               )}
-              {directAgent && agentSettingsOpen && (
-                <AgentChatSettingsDrawer
-                  agent={directAgent}
-                  providers={state?.providers || []}
-                  onSaved={refresh}
-                  onClose={() => setAgentSettingsOpen(false)}
-                />
+              {!showTeamSettings && (
+                <div
+                  className={`loom-settings-drawer-slot${agentSettingsOpen ? " is-open" : ""}`}
+                  aria-hidden={!agentSettingsOpen}
+                  inert={!agentSettingsOpen}
+                >
+                  <ChatSettingsDrawer
+                    title={chatSettingsTitle}
+                    onTitleChange={setChatSettingsTitle}
+                    agentId={agentId}
+                    agents={agents}
+                    onAgentChange={chooseAgent}
+                    instructions={chatSettingsInstructions}
+                    onInstructionsChange={setChatSettingsInstructions}
+                    workspace={chatSettingsWorkspace}
+                    onWorkspaceChange={setChatSettingsWorkspace}
+                    onBrowseWorkspace={() => setPicker("workspace")}
+                    saving={savingChatSettings}
+                    onSave={() => void saveChatSettings()}
+                    onClose={() => setAgentSettingsOpen(false)}
+                  />
+                </div>
               )}
             </div>
           </>
@@ -3208,17 +3438,17 @@ export default function App() {
             ? "Delete this chat?"
             : pendingSidebarConfirmation.kind === "clear-yarn-chat"
               ? `Clear ${pendingSidebarConfirmation.agent.name}'s chat?`
-              : `Delete ${pendingSidebarConfirmation.agent.name} Yarn?`}
+              : `Delete ${pendingSidebarConfirmation.agent.name} Agent?`}
           description={pendingSidebarConfirmation.kind === "delete-chat"
             ? `“${pendingSidebarConfirmation.conversation.title}” and its messages will be removed from Loom. This cannot be undone.`
             : pendingSidebarConfirmation.kind === "clear-yarn-chat"
-              ? `This removes the messages from ${pendingSidebarConfirmation.agent.name}'s Yarn chat while keeping the Yarn, its chat setup, and files on disk.`
-              : `This removes ${pendingSidebarConfirmation.agent.name} from Loom and deletes its one-to-one chat. Existing team chat history and files on disk stay, and this Yarn is removed from team rosters.`}
+              ? `This removes the messages from ${pendingSidebarConfirmation.agent.name}'s Agent chat while keeping the Agent, its chat setup, and files on disk.`
+              : `This removes ${pendingSidebarConfirmation.agent.name} from Loom and deletes its one-to-one chat. Existing team chat history and files on disk stay, and this Agent is removed from team rosters.`}
           confirmLabel={pendingSidebarConfirmation.kind === "delete-chat"
             ? "Delete chat"
             : pendingSidebarConfirmation.kind === "clear-yarn-chat"
               ? "Clear chat"
-              : "Delete Yarn"}
+              : "Delete Agent"}
           busy={sidebarConfirmationBusy}
           error={sidebarConfirmationError}
           onConfirm={() => void confirmSidebarAction()}
@@ -3239,7 +3469,7 @@ export default function App() {
                 />
               </div>
               <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                Loom stores one saved memory note shared across all Yarns. Turning this off clears that shared note too. Files already on disk remain untouched.
+                Loom stores one saved memory note shared across all Agents. Turning this off clears that shared note too. Files already on disk remain untouched.
               </p>
             </div>
           )}
@@ -3487,7 +3717,7 @@ function TeamReplyGroupView({
   const avatarStyle = (firstMeta?.agent_avatar_style as string | undefined) || agent?.avatar_style;
 
   return (
-    <div className="group mb-7 pr-8">
+    <div className="loom-message-row group mb-8 pr-8" data-loom-message>
       <div className="mb-1 ml-[50px] flex items-center gap-2">
         <AgentIdentity
           agent={agent}
@@ -3495,7 +3725,6 @@ function TeamReplyGroupView({
           fallbackColor={firstColor}
           fallbackAvatarStyle={avatarStyle}
           showAvatar={false}
-          showModel
           onOpenAgent={onOpenAgent}
         />
       </div>
@@ -3595,7 +3824,7 @@ function MessageRow({
         : TEAM_ROUTING_SKILL_ID;
     return (
       <>
-        <div className={`group flex items-end justify-end gap-2 pr-8 ${assignedAgents.length > 0 ? "mb-2" : "mb-6"}`}>
+        <div className={`loom-message-row group flex items-end justify-end gap-2 pr-8 ${assignedAgents.length > 0 ? "mb-2" : "mb-6"}`} data-loom-message>
           <div className="mb-0.5 flex shrink-0 justify-end opacity-0 group-hover:opacity-100 focus-within:opacity-100">
             <Button
               variant="ghost"
@@ -3633,8 +3862,13 @@ function MessageRow({
                   className="mb-1 shrink-0 text-xs"
                   title="This attempt received no reply and is ignored by later model context."
                 >
-                  No reply
+                  {meta.failure_reason ? "Not sent" : "No reply"}
                 </Badge>
+              )}
+              {meta?.failure_reason && (
+                <span className="max-w-[min(72vw,32rem)] text-right text-xs text-destructive" role="status">
+                  {String(meta.failure_reason)}
+                </span>
               )}
             </div>
           </div>
@@ -3704,7 +3938,7 @@ function MessageRow({
   const badge = meta?.synthesis ? "lead" : "";
 
   return (
-    <div className="group mb-7 pr-8">
+    <div className="loom-message-row group mb-8 pr-8" data-loom-message>
       <div className="mb-1 ml-[50px] flex items-center gap-2">
         <AgentIdentity
           agent={agent}
@@ -3712,7 +3946,6 @@ function MessageRow({
           fallbackColor={color}
           fallbackAvatarStyle={avatarStyle}
           showAvatar={false}
-          showModel
           onOpenAgent={onOpenAgent}
         />
         {badge && <Badge variant="outline">{badge}</Badge>}

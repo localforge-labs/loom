@@ -68,7 +68,7 @@ export default function AgentIdentity({
       type="button"
       variant={variant === "chip" ? "secondary" : "ghost"}
       size={variant === "chip" || size === "md" ? "default" : "sm"}
-      aria-label={`Open chat with ${name}${model ? ` using ${model}` : ""}`}
+      aria-label={`Open chat with ${name}`}
       title={`Open chat with ${name}`}
       onClick={() => onOpenAgent(agent)}
       className={cn("min-w-0 max-w-48 justify-start gap-1 px-1.5 text-left", className, "w-fit max-w-48 flex-none")}

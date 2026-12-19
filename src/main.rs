@@ -1,5 +1,6 @@
 mod auth;
 mod browser;
+mod chatgpt_oauth;
 mod db;
 mod gui;
 mod integrations;
@@ -11,6 +12,7 @@ mod routes;
 mod screen_capture;
 mod server;
 mod skills;
+mod terminal;
 
 use axum::{
     body::Body,
@@ -19,7 +21,7 @@ use axum::{
     middleware,
     response::{IntoResponse, Response},
     routing::{delete, get, post},
-    Router,
+    Json, Router,
 };
 use rust_embed::RustEmbed;
 use serde::{Deserialize, Serialize};
@@ -65,6 +67,8 @@ pub struct Agent {
     /// Explicitly set only when this configured endpoint/model accepts images.
     #[serde(default)]
     pub supports_images: bool,
+    #[serde(default = "default_megathread_desktop_control_enabled")]
+    pub megathread_desktop_control_enabled: bool,
 }
 
 pub const MEGATHREAD_AGENT_ID: &str = "loom-megathread";
@@ -77,6 +81,10 @@ impl Agent {
 
 fn default_agent_avatar_style() -> String {
     "ball".to_string()
+}
+
+fn default_megathread_desktop_control_enabled() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -134,6 +142,12 @@ pub struct Config {
     pub github: integrations::GitHubIntegration,
     #[serde(default)]
     pub github_oauth: integrations::GitHubOAuth,
+    #[serde(default)]
+    pub notion: integrations::NotionIntegration,
+    #[serde(default)]
+    pub linear: integrations::LinearIntegration,
+    #[serde(default)]
+    pub slack: integrations::SlackIntegration,
     #[serde(default)]
     pub skills: Vec<Skill>,
     #[serde(default)]
@@ -206,8 +220,22 @@ fn load_desktop_config() -> anyhow::Result<(Config, Option<Agent>)> {
     };
 
     if let Some(agent) = megathread_agent.as_mut() {
+        let mut persist_migration = false;
+        if agent.id != MEGATHREAD_AGENT_ID || agent.name != "Loom Assistant" {
+            persist_migration = true;
+        }
         agent.id = MEGATHREAD_AGENT_ID.to_string();
-        agent.name = "Megathread".to_string();
+        agent.name = "Loom Assistant".to_string();
+        if agent
+            .system_prompt
+            .starts_with("You are Megathread, Loom's dedicated desktop-assistance Agent.")
+        {
+            agent.system_prompt = agent
+                .system_prompt
+                .replacen("You are Megathread", "You are Loom Assistant", 1)
+                .replace("stop Megathread", "stop Loom Assistant");
+            persist_migration = true;
+        }
         if agent.color.trim().is_empty() {
             agent.color = "#8869d8".to_string();
         }
@@ -217,7 +245,7 @@ fn load_desktop_config() -> anyhow::Result<(Config, Option<Agent>)> {
         ) {
             agent.avatar_style = "megathread".to_string();
         }
-        if !megathread_path.exists() {
+        if !megathread_path.exists() || persist_migration {
             save_megathread_agent(agent)?;
         }
     }
@@ -357,6 +385,11 @@ async fn static_handler(uri: Uri) -> Response {
             .into_response();
         if mime.essence_str() == "text/html" && is_megathread_pet_window {
             add_voice_isolation_headers(&mut response);
+        } else if matches!(
+            mime.essence_str(),
+            "application/javascript" | "text/javascript" | "application/wasm"
+        ) {
+            add_voice_worker_headers(&mut response);
         }
         return response;
     }
@@ -386,6 +419,13 @@ fn add_voice_isolation_headers(response: &mut Response) {
         "cross-origin-opener-policy",
         HeaderValue::from_static("same-origin"),
     );
+    response.headers_mut().insert(
+        "cross-origin-embedder-policy",
+        HeaderValue::from_static("require-corp"),
+    );
+}
+
+fn add_voice_worker_headers(response: &mut Response) {
     response.headers_mut().insert(
         "cross-origin-embedder-policy",
         HeaderValue::from_static("require-corp"),
@@ -434,6 +474,15 @@ fn main() -> anyhow::Result<()> {
         let options = server::ServeOptions::parse(&args[1..])?;
         runtime.block_on(run_headless_server(options))?;
         return Ok(());
+    }
+
+    // WebKitGTK keeps SharedArrayBuffer disabled unless JavaScriptCore is
+    // explicitly opted in. The option still observes cross-origin isolation,
+    // so Megathread's COOP/COEP headers remain the security boundary. WebKit
+    // child processes inherit this value when the desktop webview is created.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("JSC_useSharedArrayBuffer").is_none() {
+        std::env::set_var("JSC_useSharedArrayBuffer", "true");
     }
 
     // Tauri owns the desktop event loop on the main thread. The Axum service
@@ -666,8 +715,15 @@ fn build_app(
         .route("/api/ping", get(|| async { "loom" }))
         .route("/api/app/focus", post(focus_desktop_window))
         .route("/api/app-info", get(routes::app_info))
+        .route("/api/local-access/terminal", get(terminal::websocket))
         .route("/api/state", get(routes::state))
         .route("/api/settings", post(routes::save_settings))
+        .route(
+            "/api/memories",
+            get(routes::list_memories)
+                .put(routes::update_memory)
+                .delete(routes::delete_memory),
+        )
         .route("/api/mcp/approvals", get(routes::list_mcp_approvals))
         .route("/api/mcp/approvals/{id}", post(routes::decide_mcp_approval))
         .route("/api/skills", get(skills::list).post(skills::install))
@@ -680,6 +736,17 @@ fn build_app(
             get(routes::list_providers).post(routes::create_provider),
         )
         .route("/api/providers/probe", post(routes::probe_models))
+        .route(
+            "/api/providers/chatgpt/status",
+            get(|| async { Json(chatgpt_oauth::account_status()) }),
+        )
+        .route("/api/providers/chatgpt/oauth", post(chatgpt_oauth::start))
+        .route(
+            "/api/providers/chatgpt/oauth/{id}",
+            get(chatgpt_oauth::status).delete(chatgpt_oauth::cancel),
+        )
+        .route("/api/providers/chatgpt", delete(chatgpt_oauth::disconnect))
+        .route("/auth/callback", get(chatgpt_oauth::callback))
         .route("/api/providers/oauth", post(provider_oauth::start))
         .route(
             "/api/providers/oauth/{id}",
@@ -813,6 +880,36 @@ fn build_app(
         .route(
             "/api/integrations/github/repos",
             get(integrations::github_repositories),
+        )
+        .route(
+            "/api/integrations/notion",
+            get(integrations::notion_status)
+                .post(integrations::notion_connect)
+                .delete(integrations::notion_disconnect),
+        )
+        .route(
+            "/api/integrations/notion/search",
+            post(integrations::notion_search),
+        )
+        .route(
+            "/api/integrations/linear",
+            get(integrations::linear_status)
+                .post(integrations::linear_connect)
+                .delete(integrations::linear_disconnect),
+        )
+        .route(
+            "/api/integrations/linear/search",
+            post(integrations::linear_search),
+        )
+        .route(
+            "/api/integrations/slack",
+            get(integrations::slack_status)
+                .post(integrations::slack_connect)
+                .delete(integrations::slack_disconnect),
+        )
+        .route(
+            "/api/integrations/slack/search",
+            post(integrations::slack_search),
         )
         .route("/api/fs/list", get(routes::fs_list))
         .route("/api/fs/read", get(routes::fs_read))

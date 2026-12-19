@@ -1,4 +1,4 @@
-//! Local, opt-in screen capture sessions shared with explicitly selected Yarns.
+//! Local, opt-in screen capture sessions shared with explicitly selected Agents.
 //!
 //! Frames stay in memory. The capture worker keeps the latest captured JPEG,
 //! reusing it when a new sample contains identical pixels, plus a small,
@@ -19,13 +19,15 @@ use pipewire::{
     main_loop::MainLoopRc,
     properties,
     spa::{
+        buffer::meta::MetaCursor,
         param::{
             format::{FormatProperties, MediaSubtype, MediaType},
             format_utils,
             video::{VideoFormat, VideoInfoRaw},
             ParamType,
         },
-        pod::{self, serialize::PodSerializer, Pod},
+        pod::{self, serialize::PodSerializer, Pod, Property},
+        sys::{SPA_META_Cursor, SPA_PARAM_META_size, SPA_PARAM_META_type},
         utils::{Direction as PipeWireDirection, Fraction, Rectangle, SpaTypes},
     },
     stream::{StreamFlags, StreamRc},
@@ -56,6 +58,7 @@ const MAX_JPEG_BYTES: usize = 1_500_000;
 const MAX_OBSERVED_FRAMES: usize = 8;
 const MAX_OBSERVATION_AGE: Duration = Duration::from_secs(90);
 const SCREEN_REFRESH_REQUIRED: &str = "Desktop input was not dispatched; refresh the screen";
+const POINTER_MOVE_PAUSE_DISTANCE: u32 = 18;
 
 pub(crate) fn needs_screen_refresh(error: &str) -> bool {
     error.starts_with(SCREEN_REFRESH_REQUIRED)
@@ -106,9 +109,12 @@ struct ActiveVideoCapture {
     frames: FrameReceiver,
     stream: VideoCaptureStream,
     control_geometry: Option<ControlGeometry>,
+    capture_bounds: Option<CaptureBounds>,
     cleanup_error: Arc<Mutex<Option<String>>>,
     #[cfg(target_os = "linux")]
     portal_input: Option<PortalInput>,
+    #[cfg(target_os = "linux")]
+    portal_cursor_position: Option<Arc<Mutex<Option<(i32, i32)>>>>,
 }
 
 enum VideoCaptureStream {
@@ -179,6 +185,26 @@ pub struct ScreenSessionStatus {
     pub error: Option<String>,
     pub started_at_ms: u64,
     pub desktop_control_enabled: bool,
+    pub capture_bounds: Option<CaptureBounds>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct CaptureBounds {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl From<ControlGeometry> for CaptureBounds {
+    fn from(value: ControlGeometry) -> Self {
+        Self {
+            x: value.x,
+            y: value.y,
+            width: value.width,
+            height: value.height,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -268,6 +294,18 @@ pub(crate) struct ControlDispatch {
     pub message: String,
     pub before_sequence: u64,
     pub input_dispatched: bool,
+}
+
+/// A visual-only cursor cue for Loom's click-through desktop overlay.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AgentCursorUpdate {
+    pub x: Option<i32>,
+    pub y: Option<i32>,
+    pub to_x: Option<i32>,
+    pub to_y: Option<i32>,
+    pub state: &'static str,
+    pub bounds: CaptureBounds,
 }
 
 fn single_click() -> u8 {
@@ -393,7 +431,7 @@ impl ScreenCaptureManager {
             return Err("Desktop control is unavailable on this desktop. Screen sharing can still run in read-only mode.".into());
         }
         if agent_ids.is_empty() || agent_ids.len() > 4 {
-            return Err("Choose between one and four Yarns for this screen session.".into());
+            return Err("Choose between one and four Agents for this screen session.".into());
         }
         agent_ids.sort();
         agent_ids.dedup();
@@ -455,6 +493,7 @@ impl ScreenCaptureManager {
             error: None,
             started_at_ms,
             desktop_control_enabled,
+            capture_bounds: None,
         }));
         let latest = Arc::new(Mutex::new(None));
         let worker_status = status.clone();
@@ -507,6 +546,7 @@ impl ScreenCaptureManager {
             && status.conversation_id.as_deref() == Some(conversation_id)
     }
 
+    #[cfg(test)]
     pub(crate) fn control_action(
         &self,
         id: &str,
@@ -514,6 +554,25 @@ impl ScreenCaptureManager {
         agent_ids: &[String],
         frame_sequence: u64,
         action: ScreenControlAction,
+    ) -> Result<ControlDispatch, String> {
+        self.control_action_with_cursor(
+            id,
+            conversation_id,
+            agent_ids,
+            frame_sequence,
+            action,
+            None,
+        )
+    }
+
+    pub(crate) fn control_action_with_cursor(
+        &self,
+        id: &str,
+        conversation_id: &str,
+        agent_ids: &[String],
+        frame_sequence: u64,
+        action: ScreenControlAction,
+        cursor_sink: Option<Arc<dyn Fn(AgentCursorUpdate) + Send + Sync>>,
     ) -> Result<ControlDispatch, String> {
         let (control, observed, expires_at) = {
             let session = self.session.lock().unwrap();
@@ -547,6 +606,38 @@ impl ScreenCaptureManager {
             validate_observed_action(&action, &observation.frame, &frame, expires_at)?;
             (entry.control.clone(), observation.frame.clone(), expires_at)
         };
+
+        if let (Some(sink), Some(bounds)) = (cursor_sink, self.capture_bounds(id)) {
+            let (point, destination, state) = match &action {
+                ScreenControlAction::Click { x, y, .. } => (Some((*x, *y)), None, "click"),
+                ScreenControlAction::Move { x, y } => (Some((*x, *y)), None, "move"),
+                ScreenControlAction::Drag { x, y, to_x, to_y } => {
+                    (Some((*x, *y)), Some((*to_x, *to_y)), "drag")
+                }
+                ScreenControlAction::Scroll { x, y, .. } => (Some((*x, *y)), None, "scroll"),
+                ScreenControlAction::Type { .. } => (None, None, "type"),
+                ScreenControlAction::Key { .. } => (None, None, "key"),
+            };
+            let to_desktop = |x: u32, y: u32| {
+                (
+                    bounds.x
+                        + (x as f64 / observed.width as f64 * bounds.width as f64).round() as i32,
+                    bounds.y
+                        + (y as f64 / observed.height as f64 * bounds.height as f64).round() as i32,
+                )
+            };
+            let (x, y) = point.map(|(x, y)| to_desktop(x, y)).unzip();
+            let (to_x, to_y) = destination.map(|(x, y)| to_desktop(x, y)).unzip();
+            sink(AgentCursorUpdate {
+                x,
+                y,
+                to_x,
+                to_y,
+                state,
+                bounds,
+            });
+        }
+
         let response_timeout = if matches!(&action, ScreenControlAction::Type { .. }) {
             Duration::from_secs(25)
         } else {
@@ -565,6 +656,17 @@ impl ScreenCaptureManager {
         response
             .recv_timeout(response_timeout)
             .map_err(|_| "Desktop control did not respond in time; its effect is unknown. Inspect the screen before doing anything else.".to_string())?
+    }
+
+    fn capture_bounds(&self, id: &str) -> Option<CaptureBounds> {
+        let session = self.session.lock().ok()?;
+        let entry = session.as_ref()?;
+        let status = entry.status.lock().ok()?;
+        if status.id == id {
+            status.capture_bounds
+        } else {
+            None
+        }
     }
 
     pub fn validate_scope(
@@ -689,7 +791,9 @@ fn validate_agents(expected: &[String], requested: &[String]) -> Result<(), Stri
     requested.sort();
     requested.dedup();
     if expected != requested {
-        return Err("This screen session is limited to the Yarns selected when it started.".into());
+        return Err(
+            "This screen session is limited to the Agents selected when it started.".into(),
+        );
     }
     Ok(())
 }
@@ -987,6 +1091,7 @@ fn execute_control_action(
 fn spawn_desktop_input_worker(
     geometry: ControlGeometry,
     #[cfg(target_os = "linux")] portal_input: Option<PortalInput>,
+    #[cfg(target_os = "linux")] portal_cursor_position: Option<Arc<Mutex<Option<(i32, i32)>>>>,
     status: Arc<Mutex<ScreenSessionStatus>>,
 ) -> Result<
     (
@@ -1002,9 +1107,44 @@ fn spawn_desktop_input_worker(
         .spawn(move || {
             #[cfg(target_os = "linux")]
             if let Some(input) = portal_input {
+                let Some(cursor_position) = portal_cursor_position else {
+                    let _ = ready_tx.send(Err(
+                        "The screen portal did not provide system-pointer tracking. Desktop control remains paused.".into(),
+                    ));
+                    return;
+                };
+                let ready_deadline = Instant::now() + Duration::from_secs(5);
+                let mut expected_pointer = loop {
+                    if let Some(position) = *cursor_position.lock().unwrap() {
+                        break position;
+                    }
+                    if Instant::now() >= ready_deadline {
+                        let _ = ready_tx.send(Err(
+                            "The screen portal did not report the visible system pointer. Desktop control remains paused.".into(),
+                        ));
+                        return;
+                    }
+                    thread::sleep(Duration::from_millis(25));
+                };
                 let _ = ready_tx.send(Ok(()));
                 while let Ok(request) = action_rx.recv() {
-                    let result = dispatch_input_request(&request, &status, || input.execute(&request, &status));
+                    let pointer_before = *cursor_position.lock().unwrap();
+                    if pointer_before
+                        .is_none_or(|position| !pointer_is_near(position, expected_pointer))
+                    {
+                        let message = "Desktop control paused because you moved the system pointer. Re-enable desktop control to continue.";
+                        pause_desktop_control(&status, message);
+                        let _ = request.reply.send(Err(message.into()));
+                        continue;
+                    }
+                    let result = dispatch_input_request(&request, &status, || {
+                        input.execute(&request, &status, &cursor_position, &mut expected_pointer)
+                    });
+                    if let Err(error) = &result {
+                        if error.contains("you moved the system pointer") {
+                            pause_desktop_control(&status, error);
+                        }
+                    }
                     let _ = request.reply.send(result);
                 }
                 return;
@@ -1032,10 +1172,40 @@ fn spawn_desktop_input_worker(
                     return;
                 }
             };
+            // Keep the real system pointer visible and let the user take over
+            // at any time. Native backends can observe its global position and
+            // pause desktop input before sending another agent action.
+            let mut expected_pointer = match enigo.location() {
+                Ok(position) => position,
+                Err(error) => {
+                    let _ = ready_tx.send(Err(format!(
+                        "Could not monitor the system pointer, so desktop control was paused: {error}"
+                    )));
+                    return;
+                }
+            };
             if ready_tx.send(Ok(())).is_err() {
                 return;
             }
             while let Ok(request) = action_rx.recv() {
+                let pointer_before = match enigo.location() {
+                    Ok(position) => position,
+                    Err(error) => {
+                        let message = format!(
+                            "Desktop control paused because Loom could not monitor the system pointer: {error}"
+                        );
+                        pause_desktop_control(&status, &message);
+                        let _ = request.reply.send(Err(message));
+                        continue;
+                    }
+                };
+                if !pointer_is_near(pointer_before, expected_pointer) {
+                    let message = "Desktop control paused because you moved the system pointer. Re-enable desktop control to continue.";
+                    pause_desktop_control(&status, message);
+                    let _ = request.reply.send(Err(message.into()));
+                    continue;
+                }
+
                 let result = dispatch_input_request(&request, &status, || {
                     execute_control_action(
                         &mut enigo,
@@ -1045,11 +1215,76 @@ fn spawn_desktop_input_worker(
                         request.observed.height,
                     )
                 });
-                let _ = request.reply.send(result);
+                match result {
+                    Ok(dispatch) => {
+                        let intended_pointer = action_pointer_target(
+                            &request.action,
+                            geometry,
+                            request.observed.width,
+                            request.observed.height,
+                        )
+                        .unwrap_or(expected_pointer);
+                        match enigo.location() {
+                            Ok(position) if pointer_is_near(position, intended_pointer) => {
+                                expected_pointer = intended_pointer;
+                                let _ = request.reply.send(Ok(dispatch));
+                            }
+                            Ok(_) => {
+                                let message = "Desktop control paused because you moved the system pointer. Re-enable desktop control to continue.";
+                                pause_desktop_control(&status, message);
+                                let _ = request.reply.send(Err(format!(
+                                    "{message} The last input may already have been sent."
+                                )));
+                            }
+                            Err(error) => {
+                                let message = format!(
+                                    "Desktop control paused because Loom could not monitor the system pointer after input: {error}. The last input may already have been sent."
+                                );
+                                pause_desktop_control(&status, &message);
+                                let _ = request.reply.send(Err(message));
+                            }
+                        }
+                    }
+                    Err(error) => {
+                        let _ = request.reply.send(Err(error));
+                    }
+                }
             }
         })
         .map_err(|error| format!("Could not start the desktop input worker: {error}"))?;
     Ok((action_tx, ready_rx))
+}
+
+fn pointer_is_near(actual: (i32, i32), expected: (i32, i32)) -> bool {
+    actual.0.abs_diff(expected.0) <= POINTER_MOVE_PAUSE_DISTANCE
+        && actual.1.abs_diff(expected.1) <= POINTER_MOVE_PAUSE_DISTANCE
+}
+
+fn pause_desktop_control(status: &Mutex<ScreenSessionStatus>, message: &str) {
+    let mut status = status.lock().unwrap();
+    status.desktop_control_enabled = false;
+    status.error = Some(message.to_string());
+}
+
+fn action_pointer_target(
+    action: &ScreenControlAction,
+    geometry: ControlGeometry,
+    frame_width: u32,
+    frame_height: u32,
+) -> Result<(i32, i32), String> {
+    match action {
+        ScreenControlAction::Click { x, y, .. }
+        | ScreenControlAction::Move { x, y }
+        | ScreenControlAction::Scroll { x, y, .. } => {
+            frame_point_to_desktop(*x, *y, geometry, frame_width, frame_height)
+        }
+        ScreenControlAction::Drag { to_x, to_y, .. } => {
+            frame_point_to_desktop(*to_x, *to_y, geometry, frame_width, frame_height)
+        }
+        ScreenControlAction::Type { .. } | ScreenControlAction::Key { .. } => {
+            Err("This action does not move the pointer.".into())
+        }
+    }
 }
 
 fn dispatch_input_request(
@@ -1172,6 +1407,11 @@ fn capture_worker(
             .as_ref()
             .and_then(|capture| capture.control_geometry)
             .or_else(|| target.control_geometry());
+        let capture_bounds = video_capture
+            .as_ref()
+            .and_then(|capture| capture.capture_bounds)
+            .or_else(|| control_geometry.map(CaptureBounds::from));
+        status.lock().unwrap().capture_bounds = capture_bounds;
         let input_granted =
             desktop_control_enabled && status.lock().unwrap().desktop_control_enabled;
         let (input_tx, input_ready) = if input_granted {
@@ -1184,6 +1424,10 @@ fn capture_worker(
                 video_capture
                     .as_mut()
                     .and_then(|capture| capture.portal_input.take()),
+                #[cfg(target_os = "linux")]
+                video_capture
+                    .as_ref()
+                    .and_then(|capture| capture.portal_cursor_position.clone()),
                 status.clone(),
             )?;
             (Some(input_tx), Some(input_ready))
@@ -1458,24 +1702,30 @@ fn open_video_capture(monitor: &Monitor) -> Result<ActiveVideoCapture, String> {
         )
         .map_err(|error| format!("Could not open the native screen capture: {error}"))?;
 
+    let geometry = ControlGeometry {
+        x: monitor
+            .x()
+            .map_err(|error| format!("Could not read display coordinates: {error}"))?,
+        y: monitor
+            .y()
+            .map_err(|error| format!("Could not read display coordinates: {error}"))?,
+        width: monitor
+            .width()
+            .map_err(|error| format!("Could not read display width: {error}"))?,
+        height: monitor
+            .height()
+            .map_err(|error| format!("Could not read display height: {error}"))?,
+    };
     Ok(ActiveVideoCapture {
         frames,
         stream: VideoCaptureStream::Native(recorder),
-        control_geometry: Some(ControlGeometry {
-            x: monitor
-                .x()
-                .map_err(|error| format!("Could not read display coordinates: {error}"))?,
-            y: monitor
-                .y()
-                .map_err(|error| format!("Could not read display coordinates: {error}"))?,
-            width: monitor
-                .width()
-                .map_err(|error| format!("Could not read display width: {error}"))?,
-            height: monitor
-                .height()
-                .map_err(|error| format!("Could not read display height: {error}"))?,
-        }),
+        control_geometry: Some(geometry),
+        capture_bounds: Some(geometry.into()),
         cleanup_error: Arc::new(Mutex::new(None)),
+        #[cfg(target_os = "linux")]
+        portal_input: None,
+        #[cfg(target_os = "linux")]
+        portal_cursor_position: None,
     })
 }
 
@@ -1500,14 +1750,40 @@ fn open_portal_video_capture(
             height: u32::try_from(height).ok()?,
         })
     });
+    let capture_bounds =
+        stream
+            .position()
+            .zip(stream.size())
+            .and_then(|((x, y), (width, height))| {
+                Some(CaptureBounds {
+                    x,
+                    y,
+                    width: u32::try_from(width).ok()?,
+                    height: u32::try_from(height).ok()?,
+                })
+            });
 
     let (frame_sender, frames) = mpsc::sync_channel(2);
+    let cursor_position = desktop_control_enabled.then(|| Arc::new(Mutex::new(None)));
     let (stop_sender, stop_receiver) = channel::channel();
     let (ready_sender, ready_receiver) = mpsc::channel();
+    let stream_origin = capture_bounds
+        .map(|bounds| (bounds.x, bounds.y))
+        .unwrap_or((0, 0));
+    let cursor_position_for_worker = cursor_position.clone();
     let worker = match thread::Builder::new()
         .name("loom-pipewire-capture".into())
         .spawn(move || {
-            portal_pipewire_worker(remote, node_id, frame_sender, stop_receiver, ready_sender)
+            portal_pipewire_worker(
+                remote,
+                node_id,
+                frame_sender,
+                stop_receiver,
+                ready_sender,
+                cursor_position_for_worker,
+                stream_origin,
+                desktop_control_enabled,
+            )
         }) {
         Ok(worker) => worker,
         Err(error) => {
@@ -1577,7 +1853,9 @@ fn open_portal_video_capture(
             close_session: Some(close_session),
         },
         control_geometry,
+        capture_bounds,
         portal_input: input,
+        portal_cursor_position: cursor_position,
         cleanup_error: Arc::new(Mutex::new(None)),
     })
 }
@@ -1628,6 +1906,9 @@ fn portal_pipewire_worker(
     frames: mpsc::SyncSender<Frame>,
     stop: channel::Receiver<()>,
     ready: mpsc::Sender<Result<(), String>>,
+    cursor_position: Option<Arc<Mutex<Option<(i32, i32)>>>>,
+    stream_origin: (i32, i32),
+    track_cursor: bool,
 ) {
     let result = std::panic::catch_unwind(AssertUnwindSafe(|| {
         pipewire::init();
@@ -1648,6 +1929,7 @@ fn portal_pipewire_worker(
             },
         )
         .map_err(|error| format!("Could not create the PipeWire stream: {error}"))?;
+        let mut last_image_frame = Instant::now() - MIN_FRAME_INTERVAL;
         let listener = stream
             .add_local_listener_with_user_data(VideoInfoRaw::default())
             .param_changed(|_, format, id, param| {
@@ -1668,6 +1950,20 @@ fn portal_pipewire_worker(
                 let Some(mut buffer) = stream.dequeue_buffer() else {
                     return;
                 };
+                if let (Some(cursor_position), Some(cursor)) =
+                    (cursor_position.as_ref(), buffer.find_meta::<MetaCursor>())
+                {
+                    if cursor.id() != 0 {
+                        let point = cursor.position();
+                        *cursor_position.lock().unwrap() =
+                            Some((point.x - stream_origin.0, point.y - stream_origin.1));
+                    }
+                }
+                // Request frequent cursor metadata for human takeover, while
+                // retaining the existing low-cost cadence for image frames.
+                if track_cursor && last_image_frame.elapsed() < MIN_FRAME_INTERVAL {
+                    return;
+                }
                 let datas = buffer.datas_mut();
                 let Some(data) = datas.first_mut() else {
                     return;
@@ -1695,10 +1991,12 @@ fn portal_pipewire_worker(
                     return;
                 };
                 let _ = frames.try_send(Frame::new(size.width, size.height, rgba));
+                last_image_frame = Instant::now();
             })
             .register()
             .map_err(|error| format!("Could not register PipeWire stream: {error}"))?;
 
+        let capture_fps = if track_cursor { 15 } else { CAPTURE_FPS };
         let object = pod::object!(
             SpaTypes::ObjectParamFormat,
             ParamType::EnumFormat,
@@ -1738,11 +2036,14 @@ fn portal_pipewire_worker(
                 Range,
                 Fraction,
                 Fraction {
-                    num: CAPTURE_FPS,
+                    num: capture_fps,
                     denom: 1
                 },
                 Fraction { num: 0, denom: 1 },
-                Fraction { num: 5, denom: 1 }
+                Fraction {
+                    num: capture_fps,
+                    denom: 1
+                }
             ),
         );
         let pod_bytes = PodSerializer::serialize(
@@ -1752,15 +2053,46 @@ fn portal_pipewire_worker(
         .map_err(|error| format!("Could not describe the screen format: {error}"))?
         .0
         .into_inner();
-        let pod = Pod::from_bytes(&pod_bytes)
+        let format_pod = Pod::from_bytes(&pod_bytes)
             .ok_or_else(|| "Could not encode the PipeWire screen format.".to_string())?;
-        let mut params = [pod];
+        let cursor_metadata_bytes = if track_cursor {
+            let cursor_metadata = pod::object!(
+                SpaTypes::ObjectParamMeta,
+                ParamType::Meta,
+                Property::new(
+                    SPA_PARAM_META_type,
+                    pod::Value::Id(pipewire::spa::utils::Id(SPA_META_Cursor)),
+                ),
+                Property::new(
+                    SPA_PARAM_META_size,
+                    pod::Value::Int(
+                        std::mem::size_of::<pipewire::spa::sys::spa_meta_cursor>() as i32,
+                    ),
+                ),
+            );
+            let cursor_bytes = PodSerializer::serialize(
+                std::io::Cursor::new(Vec::new()),
+                &pod::Value::Object(cursor_metadata),
+            )
+            .map_err(|error| format!("Could not describe cursor metadata: {error}"))?
+            .0
+            .into_inner();
+            Some(cursor_bytes)
+        } else {
+            None
+        };
+        let mut params = vec![format_pod];
+        if let Some(cursor_metadata_bytes) = cursor_metadata_bytes.as_ref() {
+            let cursor_pod = Pod::from_bytes(cursor_metadata_bytes)
+                .ok_or_else(|| "Could not encode PipeWire cursor metadata.".to_string())?;
+            params.push(cursor_pod);
+        }
         stream
             .connect(
                 PipeWireDirection::Input,
                 Some(node_id),
                 StreamFlags::AUTOCONNECT | StreamFlags::MAP_BUFFERS,
-                &mut params,
+                params.as_mut_slice(),
             )
             .map_err(|error| format!("Could not connect the PipeWire stream: {error}"))?;
 
@@ -1967,6 +2299,7 @@ mod desktop_tests {
             error: None,
             started_at_ms: now_ms(),
             desktop_control_enabled: true,
+            capture_bounds: None,
         }
     }
 
@@ -1982,6 +2315,7 @@ mod desktop_tests {
             error: None,
             started_at_ms: now_ms(),
             desktop_control_enabled: true,
+            capture_bounds: None,
         });
         let latest = Mutex::new(None);
         let mut previous_hash = None;

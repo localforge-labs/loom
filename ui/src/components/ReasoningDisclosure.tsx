@@ -1,4 +1,4 @@
-import { ChevronDown, Zap } from "lucide-react";
+import { ChevronDown, Zap } from "@/components/ui/icons";
 import { cn } from "cn";
 import { Button } from "./ui/button";
 

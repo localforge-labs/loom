@@ -1,12 +1,12 @@
 [package]
 name = "loom"
-version = "0.2.42"
+version = "0.2.63"
 edition = "2021"
 description = "Local-first desktop workspace for AI chats, Yarns, and Yarn teams"
 repository = "https://github.com/localforge-labs/loom"
 
 [dependencies]
-axum = "0.8"
+axum = { version = "0.8", features = ["ws"] }
 base64 = "0.22"
 tokio = { version = "1", features = ["full"] }
 tokio-stream = "0.1"
@@ -22,6 +22,7 @@ uuid = { version = "1", features = ["v4"] }
 chrono = "0.4"
 sha2 = "0.10"
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
+jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
 enigo = { version = "0.6.1", default-features = false }
 xcap = { version = "=0.10.1", features = ["wgc"] }
 anyhow = "1"
@@ -29,11 +30,13 @@ futures-util = "0.3"
 tauri = { version = "2", features = ["unstable"] }
 rmcp = { version = "3.13.0", default-features = false, features = ["macros", "client", "server", "transport-io", "transport-streamable-http-client-reqwest", "transport-streamable-http-server"] }
 schemars = "1.2.3"
+portable-pty = "0.9.0"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 enigo = { version = "0.6.1", default-features = false, features = ["libei_tokio"] }
 ashpd = { version = "=0.14.3", default-features = false, features = ["async-io", "pipewire", "screencast", "remote_desktop"] }
 pipewire = "=0.10.1"
+x11-dl = "=2.21.0"
 
 [build-dependencies]
 tauri-build = { version = "2" }

@@ -28,7 +28,7 @@ const FACE_EYES: Record<AgentAvatarStyle, [[number, number], [number, number]]> 
 };
 
 export default function AgentAvatar({
-  name = "Yarn",
+  name = "Agent",
   color,
   avatarStyle,
   size = 28,

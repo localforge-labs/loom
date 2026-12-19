@@ -1,7 +1,7 @@
 import { AGENT_AVATAR_STYLES, YARN_COLORS } from "./agentAvatars";
 
-// Derive profile choices from the same style list used by Yarn setup so they
-// cannot drift apart as new Yarn faces are added.
+// Derive profile choices from the same style list used by Agent setup so they
+// cannot drift apart as new avatar styles are added.
 export const USER_AVATAR_STYLES = AGENT_AVATAR_STYLES.map(({ id }) => ({ id }));
 
 export type UserAvatarStyle = (typeof AGENT_AVATAR_STYLES)[number]["id"];

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ChevronUp, FileText, Folder, FolderOpen, Home, Loader2, X, Eye, EyeOff } from "lucide-react";
+import { ChevronUp, FileText, Folder, FolderOpen, Home, Loader2, X, Eye, EyeOff } from "@/components/ui/icons";
 import { api } from "../api";
 
 type Entry = { name: string; path: string; is_dir: boolean; size: number; hidden: boolean };

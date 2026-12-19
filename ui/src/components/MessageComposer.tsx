@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { Mic, MicOff, Paperclip, Send, Square } from "lucide-react";
+import { Mic, MicOff, MonitorUp, Paperclip, Plus, Send, Square } from "@/components/ui/icons";
 import { Agent } from "../api";
 import AgentAvatar from "./AgentAvatar";
 import { Button } from "./ui/button";
@@ -9,6 +9,12 @@ import {
   InputGroupButton,
   InputGroupTextarea,
 } from "./ui/input-group";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "./ui/dropdown-menu";
 
 type Attachment = { path: string; name: string };
 type DraftSeed = { id: number; text: string };
@@ -37,8 +43,6 @@ type SpeechRecognitionWindow = Window & {
   webkitSpeechRecognition?: SpeechRecognitionConstructor;
 };
 
-const modelShort = (model?: string | null) => (model || "").replace(/^[^/]+\//, "");
-
 const MessageComposer = memo(function MessageComposer({
   agents,
   selectedAgent,
@@ -53,6 +57,9 @@ const MessageComposer = memo(function MessageComposer({
   onSend,
   onStop,
   screenSessionControl,
+  onShareScreen,
+  screenShareDisabled,
+  screenSharing,
 }: {
   agents: Agent[];
   selectedAgent?: Agent;
@@ -67,6 +74,9 @@ const MessageComposer = memo(function MessageComposer({
   onSend: (text: string, selectedMentionAgentId: string | null, clearDraft: () => void) => void;
   onStop: () => void;
   screenSessionControl?: ReactNode;
+  onShareScreen: () => void;
+  screenShareDisabled: boolean;
+  screenSharing: boolean;
 }) {
   const [draft, setDraft] = useState("");
   const [composerExpanded, setComposerExpanded] = useState(false);
@@ -75,6 +85,7 @@ const MessageComposer = memo(function MessageComposer({
   const [mentionIndex, setMentionIndex] = useState(0);
   const [mentionAgentId, setMentionAgentId] = useState<string | null>(null);
   const [voiceListening, setVoiceListening] = useState(false);
+  const [composerFocused, setComposerFocused] = useState(false);
   const [voiceError, setVoiceError] = useState("");
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const voiceDraftRef = useRef("");
@@ -86,32 +97,26 @@ const MessageComposer = memo(function MessageComposer({
   const mentionChoices = mentionQuery === null
     ? []
     : mentionAgents.filter((agent) => agent.name.toLocaleLowerCase().includes(mentionQuery.toLocaleLowerCase()));
+  const emptyComposer = !draft.trim() && attachments.length === 0 && !composerExpanded && !busy;
+  const messagePlaceholder = teamMode
+    ? "Message the team — routed to the right Agent, or @mention one…"
+    : `Message ${selectedAgent?.name || "your Agent"}…`;
 
-  useEffect(() => {
-    if (!seed) return;
-    setDraft(seed.text);
-    onSeedApplied(seed.id);
-  }, [seed, onSeedApplied]);
-
-  useEffect(() => {
-    const textarea = inputRef.current;
-    if (!textarea) return;
-    const resize = () => {
-      textarea.style.height = "0px";
-      const contentHeight = textarea.scrollHeight;
-      textarea.style.height = `${Math.min(contentHeight, 220)}px`;
-      const expanded = contentHeight > 48;
-      setComposerExpanded((current) => current === expanded ? current : expanded);
-    };
-    resize();
-    window.addEventListener("resize", resize);
-    return () => window.removeEventListener("resize", resize);
-  }, [draft, inputRef]);
-
-  useEffect(() => () => {
-    recognitionRef.current?.stop();
-    recognitionRef.current = null;
-  }, []);
+  const attachmentMenu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={<Button type="button" variant="ghost" size="icon-sm" title="Add to message" aria-label="Add to message"><Plus /></Button>}
+      />
+      <DropdownMenuContent align="start" side="top" sideOffset={8} className="w-52">
+        <DropdownMenuItem onClick={onAttach}>
+          <Paperclip /> Attach files
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={screenShareDisabled} onClick={onShareScreen}>
+          <MonitorUp /> {screenSharing ? "Stop screen sharing" : "Share screen"}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 
   const toggleVoiceInput = () => {
     if (voiceListening) {
@@ -159,6 +164,64 @@ const MessageComposer = memo(function MessageComposer({
     }
   };
 
+  const voiceButton = selectedAgent?.is_special ? (
+    <InputGroupButton
+      variant={voiceListening ? "secondary" : "ghost"}
+      size="icon-sm"
+      onClick={toggleVoiceInput}
+      disabled={busy}
+      title={voiceListening ? "Stop voice input" : "Dictate with your browser's speech service"}
+      aria-label={voiceListening ? "Stop voice input" : "Start voice input"}
+      aria-pressed={voiceListening}
+    >
+      {voiceListening ? <MicOff /> : <Mic />}
+    </InputGroupButton>
+  ) : null;
+
+  const sendButton = busy ? (
+    <InputGroupButton type="button" variant="default" size="icon-sm" onClick={onStop} title="Stop" aria-label="Stop">
+      <Square />
+    </InputGroupButton>
+  ) : (
+    <InputGroupButton
+      type="button"
+      variant="default"
+      size="icon-sm"
+      onClick={() => onSend(draft, mentionAgentId, clearDraft)}
+      disabled={(!draft.trim() && attachments.length === 0) || busy}
+      title="Send"
+      aria-label="Send"
+    >
+      <Send />
+    </InputGroupButton>
+  );
+
+  useEffect(() => {
+    if (!seed) return;
+    setDraft(seed.text);
+    onSeedApplied(seed.id);
+  }, [seed, onSeedApplied]);
+
+  useEffect(() => {
+    const textarea = inputRef.current;
+    if (!textarea) return;
+    const resize = () => {
+      textarea.style.height = "0px";
+      const contentHeight = textarea.scrollHeight;
+      textarea.style.height = `${Math.min(contentHeight, 220)}px`;
+      const expanded = contentHeight > 48;
+      setComposerExpanded((current) => current === expanded ? current : expanded);
+    };
+    resize();
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, [draft, inputRef]);
+
+  useEffect(() => () => {
+    recognitionRef.current?.stop();
+    recognitionRef.current = null;
+  }, []);
+
   const clearDraft = () => {
     setDraft("");
     setMentionQuery(null);
@@ -186,24 +249,16 @@ const MessageComposer = memo(function MessageComposer({
 
   return (
     <div>
-      {screenSessionControl && <div className="mb-2 flex min-h-8 items-center px-2">{screenSessionControl}</div>}
-      <InputGroup className={`${composerExpanded ? "rounded-2xl" : "rounded-full"} border-border/80 bg-background/70 shadow-md backdrop-blur-xl supports-[backdrop-filter]:bg-background/55`}>
-        <InputGroupAddon align="inline-start" className="ml-0 self-end pl-3">
-          <InputGroupButton
-            variant="secondary"
-            size="icon-sm"
-            onClick={onAttach}
-            title="Attach files"
-            aria-label="Attach files"
-          >
-            <Paperclip />
-          </InputGroupButton>
+      {screenSessionControl && <div className="loom-screen-session-prompt mb-2 flex min-h-8 items-center px-2">{screenSessionControl}</div>}
+      <InputGroup className={`loom-chat-composer ${emptyComposer ? "loom-chat-composer--empty" : ""} ${composerExpanded ? "loom-chat-composer--expanded rounded-2xl items-end" : "rounded-full items-center"}`}>
+        <InputGroupAddon align="inline-start" className={`!ml-0 !mr-0 !p-0 w-[52px] shrink-0 justify-center ${composerExpanded ? "self-end" : "self-center"}`}>
+          {attachmentMenu}
         </InputGroupAddon>
         {mentionQuery !== null && mentionChoices.length > 0 && (
           <div
             className="cn-menu-target cn-menu-translucent absolute bottom-[calc(100%+0.5rem)] left-12 z-50 max-h-80 w-72 overflow-x-hidden overflow-y-auto rounded-lg border border-border/70 bg-popover/90 p-1 text-popover-foreground shadow-lg ring-1 ring-foreground/10 backdrop-blur-md"
             role="listbox"
-            aria-label="Mention a Yarn"
+            aria-label="Mention an Agent"
           >
             {mentionChoices.map((agent, index) => (
               <Button
@@ -224,17 +279,16 @@ const MessageComposer = memo(function MessageComposer({
                   size={22}
                 />
                 <span className="min-w-0 flex-1 truncate text-left">{agent.name}</span>
-                <span className="max-w-24 truncate text-xs font-normal text-muted-foreground">
-                  {modelShort(agent.model)}
-                </span>
               </Button>
             ))}
           </div>
         )}
         <InputGroupTextarea
           ref={inputRef}
-          className="min-h-10 px-2.5"
+          className="min-h-10 min-w-0 self-center !px-1 py-2.5 leading-6"
           value={draft}
+          onFocus={() => setComposerFocused(true)}
+          onBlur={() => setComposerFocused(false)}
           onChange={(event) => {
             const value = event.target.value;
             const caret = event.target.selectionStart;
@@ -269,52 +323,13 @@ const MessageComposer = memo(function MessageComposer({
                 return;
               }
             }
-            if (event.key === "Enter" && !event.shiftKey) {
-              event.preventDefault();
-              onSend(draft, mentionAgentId, clearDraft);
-            }
           }}
           rows={1}
-          placeholder={teamMode
-            ? "Message the team — routed to the right Yarn, or @mention one…"
-            : `Message ${selectedAgent?.name || "your Yarn"}…`}
+          placeholder={messagePlaceholder}
         />
-        <InputGroupAddon align="inline-end" className="mr-0 self-end pr-3">
-          {selectedAgent?.is_special && (
-            <InputGroupButton
-              variant={voiceListening ? "secondary" : "ghost"}
-              size="icon-sm"
-              onClick={toggleVoiceInput}
-              disabled={busy}
-              title={voiceListening ? "Stop voice input" : "Dictate with your browser's speech service"}
-              aria-label={voiceListening ? "Stop voice input" : "Start voice input"}
-              aria-pressed={voiceListening}
-            >
-              {voiceListening ? <MicOff /> : <Mic />}
-            </InputGroupButton>
-          )}
-          {busy ? (
-            <InputGroupButton
-              variant="default"
-              size="icon-sm"
-              onClick={onStop}
-              title="Stop"
-              aria-label="Stop"
-            >
-              <Square fill="currentColor" />
-            </InputGroupButton>
-          ) : (
-            <InputGroupButton
-              variant="default"
-              size="icon-sm"
-              onClick={() => onSend(draft, mentionAgentId, clearDraft)}
-              disabled={(!draft.trim() && attachments.length === 0) || busy}
-              title="Send"
-              aria-label="Send"
-            >
-              <Send />
-            </InputGroupButton>
-          )}
+        <InputGroupAddon align="inline-end" className={`!ml-0 !mr-0 !p-0 min-w-[52px] shrink-0 justify-center gap-1 pr-2 ${composerExpanded ? "self-end" : "self-center"}`}>
+          {voiceButton}
+          {sendButton}
         </InputGroupAddon>
       </InputGroup>
       {voiceError && (
@@ -322,9 +337,6 @@ const MessageComposer = memo(function MessageComposer({
           {voiceError}
         </p>
       )}
-      <div className="mt-2 flex justify-end text-xs text-muted-foreground">
-        <span>Enter to send</span>
-      </div>
     </div>
   );
 });

@@ -1,4 +1,4 @@
-import { Check, Users } from "lucide-react";
+import { Check, Users } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -64,7 +64,7 @@ export default function TeamChatSetup({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <ToolbarActions>
-        <span className="px-2 text-sm text-muted-foreground">{selectedAgents.length}/4 Yarns</span>
+        <span className="px-2 text-sm text-muted-foreground">{selectedAgents.length}/4 Agents</span>
         <Button variant="ghost" size="icon-sm" onClick={onCancel} aria-label="Cancel team setup" title="Cancel team setup">
           <span aria-hidden="true">×</span>
         </Button>
@@ -75,7 +75,7 @@ export default function TeamChatSetup({
           <div>
             <div className="mb-1 text-xl font-semibold tracking-tight">Build your team</div>
             <p className="text-sm text-muted-foreground">
-              Choose the Yarns for this team and set the guidance they will share. The chat starts after you save this setup.
+              Choose the Agents for this team and set the guidance they will share. The chat starts after you save this setup.
             </p>
           </div>
 
@@ -147,14 +147,14 @@ export default function TeamChatSetup({
                 <Users className="size-4" />
                 <div>
                   <h2 className="text-sm font-medium">Team roster</h2>
-                  <p className="text-sm text-muted-foreground">Only selected Yarns participate in this team.</p>
+                  <p className="text-sm text-muted-foreground">Only selected Agents participate in this team.</p>
                 </div>
               </div>
               {agents.length === 0 ? (
                 <div className="rounded-lg border border-dashed border-border px-4 py-6 text-center">
-                  <AgentAvatar name="Yarn" size={24} animated={false} className="mx-auto mb-2" />
-                  <div className="text-sm font-medium">No Yarns available yet</div>
-                  <p className="mt-1 text-sm text-muted-foreground">Add a Yarn in Providers and Yarns, then return here.</p>
+                  <AgentAvatar name="Agent" size={24} animated={false} className="mx-auto mb-2" />
+                  <div className="text-sm font-medium">No Agents available yet</div>
+                  <p className="mt-1 text-sm text-muted-foreground">Add an Agent in Providers and Agents, then return here.</p>
                 </div>
               ) : (
                 <div className="grid gap-2 sm:grid-cols-2">
@@ -166,7 +166,6 @@ export default function TeamChatSetup({
                         <AgentIdentity
                           agent={agent}
                           onOpenAgent={onOpenAgent}
-                          showModel
                           size="md"
                           className="min-w-0 flex-1"
                         />
@@ -189,7 +188,7 @@ export default function TeamChatSetup({
 
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <Label htmlFor="team-setup-lead">Lead Yarn</Label>
+                  <Label htmlFor="team-setup-lead">Lead Agent</Label>
                   <p className="text-sm text-muted-foreground">Combines the team's answers into one reply.</p>
                 </div>
                 <Select
@@ -219,7 +218,6 @@ export default function TeamChatSetup({
                 <AgentIdentity
                   agent={selectedAgents.find((agent) => agent.id === leadAgentId)}
                   onOpenAgent={onOpenAgent}
-                  showModel
                   variant="chip"
                 />
               )}
@@ -233,7 +231,7 @@ export default function TeamChatSetup({
                 id="team-setup-instructions"
                 value={instructions}
                 onChange={(event) => onInstructionsChange(event.target.value)}
-                placeholder="Add standing guidance for every Yarn in this team…"
+                placeholder="Add standing guidance for every Agent in this team…"
                 rows={6}
               />
               <p className="text-sm text-muted-foreground">Every selected member and the lead receive these instructions with each team request.</p>

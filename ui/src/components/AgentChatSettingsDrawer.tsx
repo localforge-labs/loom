@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Loader2, X } from "lucide-react";
+import { emit } from "@tauri-apps/api/event";
+import { Loader2, X } from "@/components/ui/icons";
 import { Agent, api, Provider } from "../api";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -44,6 +45,7 @@ export default function AgentChatSettingsDrawer({
   const [avatarStyle, setAvatarStyle] = useState(agent.avatar_style || DEFAULT_AGENT_AVATAR_STYLE);
   const [showReasoning, setShowReasoning] = useState(agent.show_reasoning);
   const [supportsImages, setSupportsImages] = useState(Boolean(agent.supports_images));
+  const [desktopControlEnabled, setDesktopControlEnabled] = useState(agent.megathread_desktop_control_enabled !== false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -55,7 +57,13 @@ export default function AgentChatSettingsDrawer({
     setError("");
     try {
       await api.updateAgent(agent.id, isSpecial
-        ? { provider_id: providerId, model: model.trim(), temperature, supports_images: supportsImages }
+        ? {
+            provider_id: providerId,
+            model: model.trim(),
+            temperature,
+            supports_images: supportsImages,
+            megathread_desktop_control_enabled: desktopControlEnabled,
+          }
         : {
             name: name.trim(),
             provider_id: providerId,
@@ -67,10 +75,13 @@ export default function AgentChatSettingsDrawer({
             show_reasoning: showReasoning,
             supports_images: supportsImages,
           });
+      if (isSpecial) {
+        await emit("loom-megathread-desktop-control", { enabled: desktopControlEnabled }).catch(() => {});
+      }
       await onSaved();
       onClose();
     } catch (reason: any) {
-      setError(reason?.message || "Could not save Yarn settings.");
+      setError(reason?.message || "Could not save Agent settings.");
     } finally {
       setSaving(false);
     }
@@ -78,20 +89,20 @@ export default function AgentChatSettingsDrawer({
 
   return (
     <aside
-      aria-label="Yarn settings"
-      className="flex w-[320px] max-w-[42vw] shrink-0 flex-col border-l border-border bg-background"
+      aria-label="Agent settings"
+      className="loom-agent-settings-panel flex w-full min-w-0 shrink-0 flex-col bg-background loom-drawer-panel"
     >
       <div className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-4">
         <AgentAvatar name={agent.name} color={agent.color} avatarStyle={agent.avatar_style} size={20} animated={false} />
         <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-medium">Yarn settings</div>
+          <div className="truncate text-sm font-medium">Agent settings</div>
           <div className="truncate text-xs text-muted-foreground">{agent.name}</div>
         </div>
         <Button
           variant="ghost"
           size="icon-sm"
           onClick={onClose}
-          aria-label="Close Yarn settings"
+          aria-label="Close Agent settings"
           title="Close settings"
         >
           <X />
@@ -99,11 +110,11 @@ export default function AgentChatSettingsDrawer({
       </div>
 
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
-        <AgentIdentity agent={agent} showModel variant="chip" />
+        <AgentIdentity agent={agent} variant="chip" />
 
         {isSpecial ? (
           <div className="flex items-center gap-3 rounded-lg border border-border bg-muted/20 p-3">
-            <AgentAvatar name="Megathread" color="#8869d8" avatarStyle="megathread" size={52} />
+            <AgentAvatar name="Loom Assistant" color="#8869d8" avatarStyle="megathread" size={52} />
             <div className="text-sm leading-relaxed text-muted-foreground">
               Reserved profile. Its name, face, and safety instructions stay fixed; it cannot join teams or be delegated to.
             </div>
@@ -170,7 +181,7 @@ export default function AgentChatSettingsDrawer({
           />
           {isSpecial && (
             <p className="text-xs text-muted-foreground">
-              Screen observations use the model and provider configured for Megathread. Loom does not require a particular model vendor.
+              Screen observations use the model and provider configured for Loom Assistant. Loom does not require a particular model vendor.
             </p>
           )}
           <datalist id={`agent-models-${agent.id}`}>
@@ -182,7 +193,7 @@ export default function AgentChatSettingsDrawer({
           <div className="min-w-0 space-y-1">
             <Label htmlFor="agent-supports-images">Model accepts image input</Label>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              Allows this Yarn to receive a screen frame with a message. Enable only when its configured model supports images.
+              Allows this Agent to receive a screen frame with a message. Enable only when its configured model supports images.
             </p>
           </div>
           <Switch
@@ -192,9 +203,25 @@ export default function AgentChatSettingsDrawer({
           />
         </div>
 
+        {isSpecial && (
+          <div className="flex items-center justify-between gap-4 rounded-lg border border-border p-3">
+            <div className="min-w-0 space-y-1">
+              <Label htmlFor="agent-desktop-control">Allow desktop controls</Label>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                Let Loom Assistant click and type during a shared session. Sensitive actions still require approval.
+              </p>
+            </div>
+            <Switch
+              id="agent-desktop-control"
+              checked={desktopControlEnabled}
+              onCheckedChange={setDesktopControlEnabled}
+            />
+          </div>
+        )}
+
         {isSpecial ? (
           <div className="rounded-lg border border-border bg-muted/20 p-3 text-sm leading-relaxed text-muted-foreground">
-            Megathread receives screen frames only through a session you start and only alongside messages you send. Loom never gives it desktop control or audio.
+            Loom Assistant receives screen frames only in a session you start. Desktop control follows the setting below; microphone audio is transcribed locally.
           </div>
         ) : (
         <div className="space-y-2">
@@ -204,7 +231,7 @@ export default function AgentChatSettingsDrawer({
             value={prompt}
             onChange={(event) => setPrompt(event.target.value)}
             rows={8}
-            placeholder="Describe this Yarn’s role and how it should respond."
+            placeholder="Describe this Agent’s role and how it should respond."
           />
         </div>
         )}
@@ -241,7 +268,7 @@ export default function AgentChatSettingsDrawer({
         </div>}
 
         <p className="text-xs text-muted-foreground">
-          Changes apply to this Yarn in future replies and chats.
+          Changes apply to this Agent in future replies and chats.
         </p>
         {error && <div role="alert" className="text-sm text-destructive">{error}</div>}
       </div>

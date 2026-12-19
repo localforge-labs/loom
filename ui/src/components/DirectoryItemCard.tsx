@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight } from "@/components/ui/icons";
 import { Card, CardContent } from "@/components/ui/card";
 
 type DirectoryItemCardProps = {
   title: string;
   description?: ReactNode;
   icon: ReactNode;
+  iconClassName?: string;
   badges?: ReactNode;
   actions?: ReactNode;
   footer?: ReactNode;
@@ -18,6 +19,7 @@ export default function DirectoryItemCard({
   title,
   description,
   icon,
+  iconClassName,
   badges,
   actions,
   footer,
@@ -27,7 +29,7 @@ export default function DirectoryItemCard({
 }: DirectoryItemCardProps) {
   const content = (
     <>
-      <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted [&>svg]:size-5">
+      <div className={`flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted [&>svg]:size-5 ${iconClassName || ""}`}>
         {icon}
       </div>
       <div className="min-w-0 flex-1">

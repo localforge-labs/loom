@@ -5,7 +5,7 @@ Loom keeps interface motion short and inexpensive. Transitions use CSS; there is
 ## Motion rules
 
 - Buttons give pressed feedback and transition only color, background, borders, opacity, shadows, and transforms.
-- View changes, startup, dialogs, and the local-access drawer use short opacity and transform transitions.
+- Page and chat changes, dialogs, the local-access drawer, and sidebar collapse/expand use short opacity, transform, and width transitions. The sign-in check uses a gentle Agent-face float and orbit while the app is connecting; there is no separate startup splash.
 - Loom respects `prefers-reduced-motion`. That setting reduces transitions to an immediate change and disables smooth scrolling.
 - Message rows and large lists do not animate individually. Their contents and heights can change while a response streams, so animating each row would add work and distract from the new text.
 - Avoid `transition-all` for new controls. Name only the properties that should move, and keep animated properties to opacity and transforms when possible.

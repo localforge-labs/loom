@@ -20,6 +20,44 @@ pub struct GitHubOAuth {
     pub client_secret: String,
 }
 
+/// Locally stored credentials for integrations that only read content.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct NotionIntegration {
+    #[serde(default)]
+    pub token: String,
+    #[serde(default)]
+    pub workspace: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct LinearIntegration {
+    #[serde(default)]
+    pub token: String,
+    #[serde(default)]
+    pub account: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SlackIntegration {
+    #[serde(default)]
+    pub token: String,
+    #[serde(default)]
+    pub workspace: String,
+    #[serde(default)]
+    pub user: String,
+}
+
+#[derive(Deserialize)]
+pub struct IntegrationTokenInput {
+    token: String,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+pub struct IntegrationSearchInput {
+    /// Words to search for in the connected service.
+    pub query: String,
+}
+
 #[derive(Deserialize)]
 pub struct GitHubConnectInput {
     token: String,
@@ -388,4 +426,400 @@ pub async fn github_repositories(State(st): State<Arc<AppState>>) -> Result<Json
         })
         .collect::<Vec<_>>();
     Ok(Json(json!({ "repositories": repos })))
+}
+
+fn validated_query(query: &str) -> Result<&str, ApiError> {
+    let query = query.trim();
+    if query.is_empty() {
+        return Err(response(StatusCode::BAD_REQUEST, "Enter a search term."));
+    }
+    if query.len() > 200 {
+        return Err(response(
+            StatusCode::BAD_REQUEST,
+            "Search terms must be 200 characters or fewer.",
+        ));
+    }
+    Ok(query)
+}
+
+fn check_token(token: &str) -> Result<&str, ApiError> {
+    let token = token.trim();
+    if token.is_empty() || token.len() > 4096 {
+        return Err(response(
+            StatusCode::BAD_REQUEST,
+            "Enter a valid access token.",
+        ));
+    }
+    Ok(token)
+}
+
+async fn service_json_error(result: reqwest::Response, service: &str) -> Result<Value, ApiError> {
+    let status = result.status();
+    if !status.is_success() {
+        let code = if status == StatusCode::UNAUTHORIZED {
+            StatusCode::UNAUTHORIZED
+        } else if status == StatusCode::FORBIDDEN {
+            StatusCode::FORBIDDEN
+        } else {
+            StatusCode::BAD_GATEWAY
+        };
+        let message = match code {
+            StatusCode::UNAUTHORIZED => {
+                format!("{service} rejected this token. Check it and try again.")
+            }
+            StatusCode::FORBIDDEN => {
+                format!("{service} denied access. Check the token permissions.")
+            }
+            _ => format!("{service} could not complete this request."),
+        };
+        return Err(response(code, &message));
+    }
+    result.json::<Value>().await.map_err(|_| {
+        let message = format!("{service} returned an unreadable response.");
+        response(StatusCode::BAD_GATEWAY, &message)
+    })
+}
+
+async fn notion_request(token: &str, query: &str) -> Result<Value, ApiError> {
+    let result = reqwest::Client::new()
+        .post("https://api.notion.com/v1/search")
+        .bearer_auth(token)
+        .header("Notion-Version", "2026-03-11")
+        .json(&json!({
+            "query": query,
+            "page_size": 20,
+            "filter": { "property": "object", "value": "page" }
+        }))
+        .send()
+        .await
+        .map_err(|_| response(StatusCode::BAD_GATEWAY, "Could not reach Notion."))?;
+    service_json_error(result, "Notion").await
+}
+
+fn notion_page_title(page: &Value) -> String {
+    let rich_text = page.get("title").and_then(Value::as_array).or_else(|| {
+        page.get("properties")
+            .and_then(Value::as_object)
+            .and_then(|properties| {
+                properties.values().find_map(|property| {
+                    (property.get("type").and_then(Value::as_str) == Some("title"))
+                        .then(|| property.get("title").and_then(Value::as_array))
+                        .flatten()
+                })
+            })
+    });
+    rich_text
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            item.get("plain_text")
+                .and_then(Value::as_str)
+                .or_else(|| item.get("text")?.get("content")?.as_str())
+        })
+        .collect::<String>()
+}
+
+pub async fn notion_status(State(st): State<Arc<AppState>>) -> Json<Value> {
+    let integration = st.config.lock().unwrap().notion.clone();
+    Json(json!({
+        "connected": !integration.token.is_empty(),
+        "account": if integration.token.is_empty() { None } else { Some(integration.workspace) },
+    }))
+}
+
+pub async fn notion_connect(
+    State(st): State<Arc<AppState>>,
+    Json(input): Json<IntegrationTokenInput>,
+) -> Result<Json<Value>, ApiError> {
+    let token = check_token(&input.token)?;
+    notion_request(token, "").await?;
+    let workspace = "Connected workspace".to_string();
+    let (updated, previous) = {
+        let mut config = st.config.lock().unwrap();
+        let previous = config.notion.clone();
+        config.notion = NotionIntegration {
+            token: token.to_string(),
+            workspace: workspace.clone(),
+        };
+        (config.clone(), previous)
+    };
+    if let Err(error) = save_config(&updated) {
+        st.config.lock().unwrap().notion = previous;
+        return Err(error);
+    }
+    Ok(Json(json!({ "connected": true, "account": workspace })))
+}
+
+pub async fn notion_disconnect(State(st): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
+    let updated = {
+        let mut config = st.config.lock().unwrap();
+        config.notion = NotionIntegration::default();
+        config.clone()
+    };
+    save_config(&updated)?;
+    Ok(Json(json!({ "connected": false })))
+}
+
+pub async fn notion_search(
+    State(st): State<Arc<AppState>>,
+    Json(input): Json<IntegrationSearchInput>,
+) -> Result<Json<Value>, ApiError> {
+    let query = validated_query(&input.query)?;
+    let token = st.config.lock().unwrap().notion.token.clone();
+    if token.is_empty() {
+        return Err(response(
+            StatusCode::UNAUTHORIZED,
+            "Connect Notion before searching.",
+        ));
+    }
+    let payload = notion_request(&token, query).await?;
+    let results = payload
+        .get("results")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|page| {
+            json!({
+                "id": page.get("id").and_then(Value::as_str),
+                "title": notion_page_title(page),
+                "url": page.get("url").and_then(Value::as_str),
+                "last_edited_time": page.get("last_edited_time").and_then(Value::as_str),
+            })
+        })
+        .collect::<Vec<_>>();
+    Ok(Json(json!({ "results": results })))
+}
+
+async fn linear_request(token: &str, query: &str) -> Result<Value, ApiError> {
+    let result = reqwest::Client::new()
+        .post("https://api.linear.app/graphql")
+        .header(reqwest::header::AUTHORIZATION, token)
+        .json(&json!({ "query": query, "variables": {} }))
+        .send()
+        .await
+        .map_err(|_| response(StatusCode::BAD_GATEWAY, "Could not reach Linear."))?;
+    let payload = service_json_error(result, "Linear").await?;
+    if payload
+        .get("errors")
+        .and_then(Value::as_array)
+        .is_some_and(|errors| !errors.is_empty())
+    {
+        return Err(response(
+            StatusCode::BAD_GATEWAY,
+            "Linear could not complete this request.",
+        ));
+    }
+    Ok(payload)
+}
+
+pub async fn linear_status(State(st): State<Arc<AppState>>) -> Json<Value> {
+    let integration = st.config.lock().unwrap().linear.clone();
+    Json(json!({
+        "connected": !integration.token.is_empty(),
+        "account": if integration.token.is_empty() { None } else { Some(integration.account) },
+    }))
+}
+
+pub async fn linear_connect(
+    State(st): State<Arc<AppState>>,
+    Json(input): Json<IntegrationTokenInput>,
+) -> Result<Json<Value>, ApiError> {
+    let token = check_token(&input.token)?;
+    let payload = linear_request(token, "query { viewer { name email } }").await?;
+    let account = payload
+        .pointer("/data/viewer/name")
+        .and_then(Value::as_str)
+        .or_else(|| {
+            payload
+                .pointer("/data/viewer/email")
+                .and_then(Value::as_str)
+        })
+        .unwrap_or("Linear account")
+        .to_string();
+    let (updated, previous) = {
+        let mut config = st.config.lock().unwrap();
+        let previous = config.linear.clone();
+        config.linear = LinearIntegration {
+            token: token.to_string(),
+            account: account.clone(),
+        };
+        (config.clone(), previous)
+    };
+    if let Err(error) = save_config(&updated) {
+        st.config.lock().unwrap().linear = previous;
+        return Err(error);
+    }
+    Ok(Json(json!({ "connected": true, "account": account })))
+}
+
+pub async fn linear_disconnect(State(st): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
+    let updated = {
+        let mut config = st.config.lock().unwrap();
+        config.linear = LinearIntegration::default();
+        config.clone()
+    };
+    save_config(&updated)?;
+    Ok(Json(json!({ "connected": false })))
+}
+
+pub async fn linear_search(
+    State(st): State<Arc<AppState>>,
+    Json(input): Json<IntegrationSearchInput>,
+) -> Result<Json<Value>, ApiError> {
+    let query = validated_query(&input.query)?;
+    let token = st.config.lock().unwrap().linear.token.clone();
+    if token.is_empty() {
+        return Err(response(
+            StatusCode::UNAUTHORIZED,
+            "Connect Linear before searching.",
+        ));
+    }
+    let graphql = r#"query SearchIssues($query: String!) {
+      issues(first: 10, filter: { or: [
+        { title: { containsIgnoreCase: $query } },
+        { description: { containsIgnoreCase: $query } }
+      ] }) {
+        nodes { identifier title description url priority createdAt updatedAt state { name } assignee { name } team { name } }
+      }
+    }"#;
+    let result = reqwest::Client::new()
+        .post("https://api.linear.app/graphql")
+        .header(reqwest::header::AUTHORIZATION, &token)
+        .json(&json!({ "query": graphql, "variables": { "query": query } }))
+        .send()
+        .await
+        .map_err(|_| response(StatusCode::BAD_GATEWAY, "Could not reach Linear."))?;
+    let payload = service_json_error(result, "Linear").await?;
+    if payload
+        .get("errors")
+        .and_then(Value::as_array)
+        .is_some_and(|errors| !errors.is_empty())
+    {
+        return Err(response(
+            StatusCode::BAD_GATEWAY,
+            "Linear could not complete this search.",
+        ));
+    }
+    let issues = payload
+        .pointer("/data/issues/nodes")
+        .cloned()
+        .unwrap_or_else(|| json!([]));
+    Ok(Json(json!({ "issues": issues })))
+}
+
+async fn slack_request(token: &str, query: &str) -> Result<Value, ApiError> {
+    let result = if query.is_empty() {
+        reqwest::Client::new()
+            .post("https://slack.com/api/auth.test")
+            .bearer_auth(token)
+            .send()
+            .await
+    } else {
+        reqwest::Client::new()
+            .get("https://slack.com/api/search.messages")
+            .bearer_auth(token)
+            .query(&[
+                ("query", query),
+                ("count", "10"),
+                ("sort", "timestamp"),
+                ("sort_dir", "desc"),
+            ])
+            .send()
+            .await
+    }
+    .map_err(|_| response(StatusCode::BAD_GATEWAY, "Could not reach Slack."))?;
+    let payload = service_json_error(result, "Slack").await?;
+    if payload.get("ok").and_then(Value::as_bool) != Some(true) {
+        let code = payload
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown_error");
+        let (status, message) = match code {
+            "invalid_auth" | "not_authed" => (
+                StatusCode::UNAUTHORIZED,
+                "Slack rejected this token. Check it and try again.",
+            ),
+            "missing_scope" | "access_denied" => (
+                StatusCode::FORBIDDEN,
+                "Slack denied access. Add the search:read permission to this token.",
+            ),
+            _ => (
+                StatusCode::BAD_GATEWAY,
+                "Slack could not complete this request.",
+            ),
+        };
+        return Err(response(status, message));
+    }
+    Ok(payload)
+}
+
+pub async fn slack_status(State(st): State<Arc<AppState>>) -> Json<Value> {
+    let integration = st.config.lock().unwrap().slack.clone();
+    Json(json!({
+        "connected": !integration.token.is_empty(),
+        "account": if integration.token.is_empty() { None } else { Some(integration.workspace) },
+    }))
+}
+
+pub async fn slack_connect(
+    State(st): State<Arc<AppState>>,
+    Json(input): Json<IntegrationTokenInput>,
+) -> Result<Json<Value>, ApiError> {
+    let token = check_token(&input.token)?;
+    let payload = slack_request(token, "").await?;
+    let workspace = payload
+        .get("team")
+        .and_then(Value::as_str)
+        .unwrap_or("Slack workspace")
+        .to_string();
+    let user = payload
+        .get("user")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let (updated, previous) = {
+        let mut config = st.config.lock().unwrap();
+        let previous = config.slack.clone();
+        config.slack = SlackIntegration {
+            token: token.to_string(),
+            workspace: workspace.clone(),
+            user,
+        };
+        (config.clone(), previous)
+    };
+    if let Err(error) = save_config(&updated) {
+        st.config.lock().unwrap().slack = previous;
+        return Err(error);
+    }
+    Ok(Json(json!({ "connected": true, "account": workspace })))
+}
+
+pub async fn slack_disconnect(State(st): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
+    let updated = {
+        let mut config = st.config.lock().unwrap();
+        config.slack = SlackIntegration::default();
+        config.clone()
+    };
+    save_config(&updated)?;
+    Ok(Json(json!({ "connected": false })))
+}
+
+pub async fn slack_search(
+    State(st): State<Arc<AppState>>,
+    Json(input): Json<IntegrationSearchInput>,
+) -> Result<Json<Value>, ApiError> {
+    let query = validated_query(&input.query)?;
+    let token = st.config.lock().unwrap().slack.token.clone();
+    if token.is_empty() {
+        return Err(response(
+            StatusCode::UNAUTHORIZED,
+            "Connect Slack before searching.",
+        ));
+    }
+    let payload = slack_request(&token, query).await?;
+    let matches = payload
+        .pointer("/messages/matches")
+        .cloned()
+        .unwrap_or_else(|| json!([]));
+    Ok(Json(json!({ "messages": matches })))
 }
