@@ -1,15 +1,7 @@
-import { useEffect, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { useState } from "react";
 import { LoaderCircle, MonitorUp, MousePointer2, Square, X } from "@/components/ui/icons";
 import { Button } from "./ui/button";
 import type { ScreenSessionController } from "../hooks/useScreenSession";
-
-type AgentCursorPreview = {
-  x: number | null;
-  y: number | null;
-  state: string;
-  bounds: { x: number; y: number; width: number; height: number };
-};
 
 export default function ScreenSessionControl({
   controller,
@@ -24,46 +16,8 @@ export default function ScreenSessionControl({
 }) {
   const { capabilities, targets, selectedTargetId, setSelectedTargetId, session, frame, busy, error, running, start, stop } = controller;
   const [desktopControlRequested, setDesktopControlRequested] = useState(false);
-  const [agentCursor, setAgentCursor] = useState<AgentCursorPreview | null>(null);
   const unavailable = capabilities !== null && !capabilities.supported;
   const buttonDisabled = disabled || busy || !capabilities?.supported || (!running && !canShare);
-
-  useEffect(() => {
-    if (!running || session?.desktop_control_enabled !== true) {
-      setAgentCursor(null);
-      return;
-    }
-    let expiredTimer: number | undefined;
-    let unlisten: (() => void) | undefined;
-    let active = true;
-    void listen<AgentCursorPreview>("loom-agent-cursor-preview", (event) => {
-      if (!active) return;
-      const update = event.payload;
-      setAgentCursor((previous) => ({
-        x: update.x ?? previous?.x ?? null,
-        y: update.y ?? previous?.y ?? null,
-        state: update.state,
-        bounds: update.bounds,
-      }));
-      if (expiredTimer !== undefined) window.clearTimeout(expiredTimer);
-      expiredTimer = window.setTimeout(() => setAgentCursor(null), 2400);
-    }).then((stopListening) => {
-      if (active) unlisten = stopListening;
-      else stopListening();
-    }).catch(() => {});
-    return () => {
-      active = false;
-      if (expiredTimer !== undefined) window.clearTimeout(expiredTimer);
-      unlisten?.();
-    };
-  }, [running, session?.desktop_control_enabled]);
-
-  const cursorPosition = agentCursor && frame && agentCursor.x !== null && agentCursor.y !== null
-    ? {
-      left: `${Math.min(100, Math.max(0, ((agentCursor.x - agentCursor.bounds.x) / Math.max(1, agentCursor.bounds.width)) * 100))}%`,
-      top: `${Math.min(100, Math.max(0, ((agentCursor.y - agentCursor.bounds.y) / Math.max(1, agentCursor.bounds.height)) * 100))}%`,
-    }
-    : null;
 
   return (
     <div className={`flex min-w-0 items-center gap-2 ${compact ? "text-[11px]" : "text-xs"}`}>
@@ -112,21 +66,10 @@ export default function ScreenSessionControl({
       {running && (
         <span className="flex min-w-0 items-center gap-2 text-muted-foreground" role="status" aria-live="polite">
           {frame ? (
-            <span className="loom-screen-frame-preview">
-              <img className="h-[54px] w-24 shrink-0 rounded-[10px] border border-border object-cover" src={frame.data_url} alt="Latest local screen preview; the animated pointer marks the agent's target" />
-              {cursorPosition && agentCursor && (
-                <span
-                  aria-hidden="true"
-                  className={`loom-screen-agent-cursor loom-screen-agent-cursor--${agentCursor.state}`}
-                  style={cursorPosition}
-                >
-                  <span />
-                </span>
-              )}
-            </span>
+            <img className="h-[54px] w-24 shrink-0 rounded-[10px] border border-border object-cover" src={frame.data_url} alt="Latest local screen preview" />
           ) : null}
           <span className="min-w-0 truncate">
-            {session?.error ? session.error : session?.state === "starting" ? frame ? "Frame ready; OS control is waiting for input permission." : "Waiting for the system capture or input permission… Text can be sent without a frame." : session?.state === "stopping" ? "The stop request is still running. You can retry it if GNOME keeps showing the sharing indicator." : frame ? "Sent only with your message. Each image-enabled Agent's provider processes its own copy." : "Waiting for the first frame…"}
+            {session?.error ? session.error : session?.state === "starting" ? frame ? session.desktop_control_enabled ? "Frame ready; desktop input is starting." : "Frame ready; OS control is waiting for input permission." : "Waiting for the system capture or input permission… Text can be sent without a frame." : session?.state === "stopping" ? "The stop request is still running. You can retry it if GNOME keeps showing the sharing indicator." : frame ? "Sent only with your message. Each image-enabled Agent's provider processes its own copy." : "Waiting for the first frame…"}
           </span>
         </span>
       )}

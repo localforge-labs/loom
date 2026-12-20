@@ -513,19 +513,6 @@ html.megathread-window #root {
   font-weight: 600;
 }
 
-.megathread-pet-working-spinner {
-  width: 13px;
-  height: 13px;
-  color: var(--primary);
-  animation: megathread-spin 900ms linear infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .megathread-pet-working-spinner {
-    animation: none;
-  }
-}
-
 .megathread-pet-face {
   display: inline-flex;
   align-items: center;
@@ -1136,25 +1123,59 @@ html.megathread-window #root {
 .megathread-island-avatar:active { cursor: grabbing; }
 .megathread-island-avatar > * { width: 40px !important; height: 40px !important; }
 
+.megathread-island-leading {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+}
+
 .megathread-island-center {
   position: relative;
   display: grid;
   min-width: 0;
-  height: 42px;
+  height: 48px;
   flex: 1 1 auto;
-  grid-template-rows: 42px;
+  align-self: center;
+  grid-template-rows: 48px;
   align-content: center;
   gap: 2px;
 }
 
 .megathread-island-status {
-  position: absolute;
-  top: -9px;
-  left: 0;
-  display: flex;
-  min-width: 0;
-  align-items: center;
+  display: inline-grid;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  place-items: center;
   color: rgb(242 242 247 / 76%);
+}
+
+.megathread-island-activity {
+  position: relative;
+  display: block;
+  width: 16px;
+  height: 16px;
+  animation: megathread-island-activity-spin 900ms steps(8, end) infinite;
+}
+
+.megathread-island-activity i {
+  position: absolute;
+  top: 1px;
+  left: 7px;
+  width: 2px;
+  height: 4px;
+  transform-origin: 1px 7px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+@keyframes megathread-island-activity-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .megathread-island-activity { animation: none; }
 }
 
 .megathread-island-feedback { color: #ffb4b4; }
@@ -1299,14 +1320,7 @@ html.megathread-window #root {
 }
 
 .megathread-island--busy .megathread-island-status {
-  gap: 7px;
-}
-
-.megathread-island--busy .megathread-pet-working-spinner {
-  width: 14px;
-  height: 14px;
   color: var(--foreground);
-  animation: megathread-spin 700ms linear infinite;
 }
 
 .megathread-island-feedback {
@@ -1534,8 +1548,10 @@ html.megathread-window #root {
 .megathread-island-live {
   display: flex;
   min-width: 0;
-  height: 42px;
+  width: 100%;
+  height: 48px;
   align-items: center;
+  justify-content: flex-start;
   gap: 11px;
   overflow: hidden;
 }
@@ -1548,6 +1564,7 @@ html.megathread-window #root {
   font-weight: 600;
   line-height: 1.35;
   text-overflow: ellipsis;
+  text-align: left;
   white-space: nowrap;
   transition: color 220ms ease, opacity 220ms ease;
 }
@@ -2057,54 +2074,6 @@ html.megathread-window #root {
   outline-offset: 2px;
 }
 
-/* Keep the live capture preview useful on compositors that cannot host a
-   floating app cursor over another window. The native pointer stays visible. */
-.loom-screen-frame-preview {
-  position: relative;
-  display: inline-flex;
-  flex: 0 0 auto;
-  overflow: hidden;
-  border-radius: 9px;
-}
-.loom-screen-agent-cursor {
-  --agent-preview-accent: #0a84ff;
-  position: absolute;
-  z-index: 2;
-  width: 10px;
-  height: 14px;
-  transform: translate(-2px, -2px);
-  pointer-events: none;
-  transition: left 180ms cubic-bezier(.2,.8,.2,1), top 180ms cubic-bezier(.2,.8,.2,1);
-}
-.loom-screen-agent-cursor > span {
-  position: absolute;
-  inset: 0;
-  background: var(--agent-preview-accent);
-  clip-path: polygon(0 0, 0 100%, 31% 76%, 49% 100%, 66% 91%, 49% 67%, 88% 65%);
-  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 86%));
-}
-.loom-screen-agent-cursor::after {
-  position: absolute;
-  inset: -5px;
-  border: 1px solid color-mix(in srgb, var(--agent-preview-accent) 82%, white);
-  border-radius: 50%;
-  content: "";
-  animation: loom-agent-cursor-pulse 900ms cubic-bezier(.2,.7,.25,1) infinite;
-}
-.loom-screen-agent-cursor--drag { --agent-preview-accent: #bf5af2; }
-.loom-screen-agent-cursor--scroll { --agent-preview-accent: #64d2ff; }
-.loom-screen-agent-cursor--type,
-.loom-screen-agent-cursor--key { --agent-preview-accent: #30d158; }
-.loom-screen-agent-cursor--click > span { animation: loom-agent-cursor-press 260ms ease-out; }
-@keyframes loom-agent-cursor-pulse {
-  0% { opacity: .82; transform: scale(.52); }
-  100% { opacity: 0; transform: scale(1.55); }
-}
-@keyframes loom-agent-cursor-press {
-  0%, 100% { transform: scale(1); }
-  45% { transform: scale(.78); }
-}
-
 /* Keep the chat history and composer on the same calm, centered measure. */
 .loom-chat-content { width: 88%; max-width: none; }
 
@@ -2142,7 +2111,6 @@ html.megathread-window #root {
 }
 .megathread-island-transcript { font-size: 18px; font-weight: 600; letter-spacing: -.01em; }
 .megathread-island-live { min-height: 48px; }
-.megathread-island-status .megathread-pet-working-spinner { animation-duration: 900ms; }
 
 @media (prefers-reduced-motion: reduce) {
   .loom-sidebar-shell,
@@ -2429,203 +2397,4 @@ html.megathread-window #root {
 button:hover:not(:disabled),
 [role="button"]:hover:not([aria-disabled="true"]) {
   transform: none !important;
-}
-
-/* Dedicated transparent window for Loom's agent-driven desktop pointer. */
-.agent-cursor-window,
-.agent-cursor-window body,
-.agent-cursor-window #root {
-  width: 100%;
-  height: 100%;
-  min-width: 0;
-  min-height: 0;
-  margin: 0;
-  overflow: hidden;
-  background: transparent !important;
-}
-
-.agent-cursor-window body::before,
-.agent-cursor-window body::after {
-  display: none !important;
-}
-
-.agent-cursor-stage {
-  position: fixed;
-  z-index: 2147483647;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 150ms ease-out;
-  contain: strict;
-}
-
-.agent-cursor-stage.is-visible { opacity: 1; }
-.agent-cursor-stage.is-leaving { opacity: 0; }
-
-.agent-pointer {
-  --agent-cursor-accent: #0a84ff;
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 42px;
-  height: 50px;
-  transform-origin: 4px 2px;
-  will-change: transform;
-  transition: transform 360ms cubic-bezier(.2,.8,.2,1);
-  animation: agent-pointer-appear 260ms cubic-bezier(.2,.9,.25,1.2) both;
-  filter: drop-shadow(0 2px 3px rgb(0 0 0 / 38%));
-}
-
-.agent-pointer-glyph {
-  position: absolute;
-  z-index: 3;
-  inset: 0 auto auto 0;
-  width: 40px;
-  height: 50px;
-  overflow: visible;
-}
-
-.agent-pointer-shadow {
-  fill: #121214;
-  stroke: rgb(255 255 255 / 96%);
-  stroke-width: 4px;
-  stroke-linejoin: round;
-}
-
-.agent-pointer-fill {
-  fill: #0a84ff;
-  stroke: var(--agent-cursor-accent);
-  stroke-width: 1.6px;
-  stroke-linejoin: round;
-}
-
-.agent-pointer-fold { fill: #a8d4ff; }
-
-.agent-pointer-move { --agent-cursor-accent: #0a84ff; }
-.agent-pointer-click { --agent-cursor-accent: #0a84ff; }
-.agent-pointer-drag { --agent-cursor-accent: #bf5af2; }
-.agent-pointer-scroll { --agent-cursor-accent: #64d2ff; }
-.agent-pointer-type,
-.agent-pointer-key { --agent-cursor-accent: #30d158; }
-
-.agent-pointer-click .agent-pointer-glyph {
-  animation: agent-pointer-press 240ms cubic-bezier(.2,.8,.2,1) both;
-}
-
-.agent-pointer-click-ring {
-  position: absolute;
-  z-index: 1;
-  top: -4px;
-  left: -4px;
-  width: 42px;
-  height: 42px;
-  border: 2px solid var(--agent-cursor-accent);
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--agent-cursor-accent) 16%, transparent);
-  animation: agent-pointer-ripple 520ms cubic-bezier(.15,.6,.3,1) both;
-}
-
-.agent-cursor-trail {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-
-.agent-cursor-trail line {
-  stroke: #bf5af2;
-  stroke-width: 2px;
-  stroke-linecap: round;
-  stroke-dasharray: 5 6;
-  opacity: .68;
-  animation: agent-pointer-trail 420ms ease-out both;
-}
-
-.agent-pointer-scroll-mark {
-  position: absolute;
-  z-index: 4;
-  top: 2px;
-  left: 20px;
-  display: grid;
-  gap: 3px;
-  width: 15px;
-}
-
-.agent-pointer-scroll-mark i {
-  display: block;
-  height: 2px;
-  border-radius: 4px;
-  background: #64d2ff;
-  animation: agent-scroll-wave 520ms ease-in-out infinite alternate;
-}
-
-.agent-pointer-scroll-mark i:nth-child(2) { animation-delay: 90ms; }
-.agent-pointer-scroll-mark i:nth-child(3) { animation-delay: 180ms; }
-
-.agent-pointer-input-mark {
-  position: absolute;
-  z-index: 4;
-  top: 15px;
-  left: 20px;
-  display: grid;
-  width: 22px;
-  height: 22px;
-  place-items: center;
-  border: 1px solid rgb(255 255 255 / 80%);
-  border-radius: 7px;
-  background: #30d158;
-  color: #06210c;
-  font: 600 13px/1 system-ui, sans-serif;
-  box-shadow: 0 2px 8px rgb(0 0 0 / 24%);
-  animation: agent-input-pop 220ms cubic-bezier(.2,.8,.2,1.2) both;
-}
-
-.agent-pointer-type-mark { font-family: Georgia, serif; font-size: 15px; }
-.agent-pointer-key-mark { font-size: 11px; }
-
-@keyframes agent-pointer-appear {
-  from { opacity: 0; scale: .72; }
-  to { opacity: 1; scale: 1; }
-}
-
-@keyframes agent-pointer-press {
-  0%, 100% { scale: 1; }
-  45% { scale: .82; }
-}
-
-@keyframes agent-pointer-ripple {
-  0% { transform: scale(.48); opacity: .85; }
-  100% { transform: scale(1.5); opacity: 0; }
-}
-
-@keyframes agent-pointer-trail {
-  from { stroke-dashoffset: 22; opacity: .12; }
-  to { stroke-dashoffset: 0; opacity: .68; }
-}
-
-@keyframes agent-scroll-wave {
-  from { transform: scaleX(.45); transform-origin: left center; opacity: .45; }
-  to { transform: scaleX(1); transform-origin: left center; opacity: 1; }
-}
-
-@keyframes agent-input-pop {
-  from { opacity: 0; transform: scale(.6) translateY(3px); }
-  to { opacity: 1; transform: scale(1) translateY(0); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .agent-pointer,
-  .loom-screen-agent-cursor::after,
-  .loom-screen-agent-cursor--click > span,
-  .agent-pointer-click .agent-pointer-glyph,
-  .agent-pointer-click-ring,
-  .agent-cursor-trail line,
-  .agent-pointer-scroll-mark i,
-  .agent-pointer-input-mark {
-    animation-duration: 1ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 1ms !important;
-  }
 }

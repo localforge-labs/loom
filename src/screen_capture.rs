@@ -296,18 +296,6 @@ pub(crate) struct ControlDispatch {
     pub input_dispatched: bool,
 }
 
-/// A visual-only cursor cue for Loom's click-through desktop overlay.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct AgentCursorUpdate {
-    pub x: Option<i32>,
-    pub y: Option<i32>,
-    pub to_x: Option<i32>,
-    pub to_y: Option<i32>,
-    pub state: &'static str,
-    pub bounds: CaptureBounds,
-}
-
 fn single_click() -> u8 {
     1
 }
@@ -546,7 +534,28 @@ impl ScreenCaptureManager {
             && status.conversation_id.as_deref() == Some(conversation_id)
     }
 
-    #[cfg(test)]
+    /// Whether this request may receive the guarded screen-control tool.
+    /// A starting session can expose the tool so the model gets an accurate
+    /// readiness response, but dispatch remains blocked until the session is
+    /// active and the first screen frame is available.
+    pub fn desktop_control_tool_available(
+        &self,
+        id: &str,
+        conversation_id: &str,
+        agent_ids: &[String],
+    ) -> bool {
+        let session = self.session.lock().unwrap();
+        let Some(entry) = session.as_ref() else {
+            return false;
+        };
+        let status = entry.status.lock().unwrap();
+        status.id == id
+            && status.desktop_control_enabled
+            && matches!(status.state.as_str(), "starting" | "active")
+            && validate_agents(&status.agent_ids, agent_ids).is_ok()
+            && status.conversation_id.as_deref() == Some(conversation_id)
+    }
+
     pub(crate) fn control_action(
         &self,
         id: &str,
@@ -554,25 +563,6 @@ impl ScreenCaptureManager {
         agent_ids: &[String],
         frame_sequence: u64,
         action: ScreenControlAction,
-    ) -> Result<ControlDispatch, String> {
-        self.control_action_with_cursor(
-            id,
-            conversation_id,
-            agent_ids,
-            frame_sequence,
-            action,
-            None,
-        )
-    }
-
-    pub(crate) fn control_action_with_cursor(
-        &self,
-        id: &str,
-        conversation_id: &str,
-        agent_ids: &[String],
-        frame_sequence: u64,
-        action: ScreenControlAction,
-        cursor_sink: Option<Arc<dyn Fn(AgentCursorUpdate) + Send + Sync>>,
     ) -> Result<ControlDispatch, String> {
         let (control, observed, expires_at) = {
             let session = self.session.lock().unwrap();
@@ -585,7 +575,12 @@ impl ScreenCaptureManager {
             }
             validate_state(&status)?;
             if status.state != "active" {
-                return Err("Desktop input permission is not active yet.".into());
+                return Err(if status.state == "starting" {
+                    "Desktop control is enabled but the screen session is still starting. No input was sent. Wait for the first screen frame, then retry."
+                } else {
+                    "Desktop input permission is not active. No input was sent; wait for the screen session to become active, then retry."
+                }
+                .into());
             }
             validate_agents(&status.agent_ids, agent_ids)?;
             if status.conversation_id.as_deref() != Some(conversation_id) {
@@ -607,37 +602,6 @@ impl ScreenCaptureManager {
             (entry.control.clone(), observation.frame.clone(), expires_at)
         };
 
-        if let (Some(sink), Some(bounds)) = (cursor_sink, self.capture_bounds(id)) {
-            let (point, destination, state) = match &action {
-                ScreenControlAction::Click { x, y, .. } => (Some((*x, *y)), None, "click"),
-                ScreenControlAction::Move { x, y } => (Some((*x, *y)), None, "move"),
-                ScreenControlAction::Drag { x, y, to_x, to_y } => {
-                    (Some((*x, *y)), Some((*to_x, *to_y)), "drag")
-                }
-                ScreenControlAction::Scroll { x, y, .. } => (Some((*x, *y)), None, "scroll"),
-                ScreenControlAction::Type { .. } => (None, None, "type"),
-                ScreenControlAction::Key { .. } => (None, None, "key"),
-            };
-            let to_desktop = |x: u32, y: u32| {
-                (
-                    bounds.x
-                        + (x as f64 / observed.width as f64 * bounds.width as f64).round() as i32,
-                    bounds.y
-                        + (y as f64 / observed.height as f64 * bounds.height as f64).round() as i32,
-                )
-            };
-            let (x, y) = point.map(|(x, y)| to_desktop(x, y)).unzip();
-            let (to_x, to_y) = destination.map(|(x, y)| to_desktop(x, y)).unzip();
-            sink(AgentCursorUpdate {
-                x,
-                y,
-                to_x,
-                to_y,
-                state,
-                bounds,
-            });
-        }
-
         let response_timeout = if matches!(&action, ScreenControlAction::Type { .. }) {
             Duration::from_secs(25)
         } else {
@@ -656,17 +620,6 @@ impl ScreenCaptureManager {
         response
             .recv_timeout(response_timeout)
             .map_err(|_| "Desktop control did not respond in time; its effect is unknown. Inspect the screen before doing anything else.".to_string())?
-    }
-
-    fn capture_bounds(&self, id: &str) -> Option<CaptureBounds> {
-        let session = self.session.lock().ok()?;
-        let entry = session.as_ref()?;
-        let status = entry.status.lock().ok()?;
-        if status.id == id {
-            status.capture_bounds
-        } else {
-            None
-        }
     }
 
     pub fn validate_scope(
@@ -1107,35 +1060,25 @@ fn spawn_desktop_input_worker(
         .spawn(move || {
             #[cfg(target_os = "linux")]
             if let Some(input) = portal_input {
-                let Some(cursor_position) = portal_cursor_position else {
-                    let _ = ready_tx.send(Err(
-                        "The screen portal did not provide system-pointer tracking. Desktop control remains paused.".into(),
-                    ));
-                    return;
-                };
-                let ready_deadline = Instant::now() + Duration::from_secs(5);
-                let mut expected_pointer = loop {
-                    if let Some(position) = *cursor_position.lock().unwrap() {
-                        break position;
-                    }
-                    if Instant::now() >= ready_deadline {
-                        let _ = ready_tx.send(Err(
-                            "The screen portal did not report the visible system pointer. Desktop control remains paused.".into(),
-                        ));
-                        return;
-                    }
-                    thread::sleep(Duration::from_millis(25));
-                };
+                let cursor_position = portal_cursor_position
+                    .unwrap_or_else(|| Arc::new(Mutex::new(None)));
+                // The portal's input grant controls the real system pointer.
+                // Cursor metadata is only an optional observation channel, so
+                // its absence must not keep a granted session read-only.
+                let mut expected_pointer = *cursor_position.lock().unwrap();
                 let _ = ready_tx.send(Ok(()));
                 while let Ok(request) = action_rx.recv() {
                     let pointer_before = *cursor_position.lock().unwrap();
-                    if pointer_before
-                        .is_none_or(|position| !pointer_is_near(position, expected_pointer))
-                    {
+                    if expected_pointer.is_some_and(|expected| {
+                        pointer_before.is_some_and(|position| !pointer_is_near(position, expected))
+                    }) {
                         let message = "Desktop control paused because you moved the system pointer. Re-enable desktop control to continue.";
                         pause_desktop_control(&status, message);
                         let _ = request.reply.send(Err(message.into()));
                         continue;
+                    }
+                    if expected_pointer.is_none() {
+                        expected_pointer = pointer_before;
                     }
                     let result = dispatch_input_request(&request, &status, || {
                         input.execute(&request, &status, &cursor_position, &mut expected_pointer)

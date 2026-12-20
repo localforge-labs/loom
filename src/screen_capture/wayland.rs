@@ -271,7 +271,7 @@ impl PortalInput {
         request: &ControlRequest,
         status: &Mutex<ScreenSessionStatus>,
         cursor_position: &Mutex<Option<(i32, i32)>>,
-        expected_pointer: &mut (i32, i32),
+        expected_pointer: &mut Option<(i32, i32)>,
     ) -> Result<String, String> {
         self.runtime.block_on(async {
             let mut held = Vec::new();
@@ -368,7 +368,7 @@ impl PortalInput {
         status: &Mutex<ScreenSessionStatus>,
         held: &mut Vec<HeldInput>,
         cursor_position: &Mutex<Option<(i32, i32)>>,
-        expected_pointer: &mut (i32, i32),
+        expected_pointer: &mut Option<(i32, i32)>,
     ) -> Result<String, String> {
         let check_active = || {
             let state = status.lock().unwrap();
@@ -386,7 +386,7 @@ impl PortalInput {
         };
         let (width, height) = (request.observed.width, request.observed.height);
         check_active()?;
-        check_portal_pointer(cursor_position, *expected_pointer)?;
+        check_portal_pointer(cursor_position, expected_pointer)?;
         match &request.action {
             ScreenControlAction::Click {
                 x,
@@ -411,7 +411,7 @@ impl PortalInput {
                 });
                 for index in 0..*count {
                     check_active()?;
-                    check_portal_pointer(cursor_position, *expected_pointer)?;
+                    check_portal_pointer(cursor_position, expected_pointer)?;
                     if index > 0 {
                         tokio::time::sleep(Duration::from_millis(90)).await;
                     }
@@ -443,11 +443,11 @@ impl PortalInput {
                     expected_pointer,
                 )
                 .await?;
-                check_portal_pointer(cursor_position, *expected_pointer)?;
+                check_portal_pointer(cursor_position, expected_pointer)?;
                 self.press(HeldInput::Button(0x110), held).await?;
                 for step in 1..=20 {
                     check_active()?;
-                    check_portal_pointer(cursor_position, *expected_pointer)?;
+                    check_portal_pointer(cursor_position, expected_pointer)?;
                     let fraction = step as f64 / 20.0;
                     self.move_to_and_track(
                         *x as f64 + (*to_x as f64 - *x as f64) * fraction,
@@ -466,7 +466,7 @@ impl PortalInput {
             ScreenControlAction::Type { text } => {
                 for character in text.chars() {
                     check_active()?;
-                    check_portal_pointer(cursor_position, *expected_pointer)?;
+                    check_portal_pointer(cursor_position, expected_pointer)?;
                     self.tap(HeldInput::Key(character_keysym(character)), held)
                         .await?;
                 }
@@ -475,7 +475,7 @@ impl PortalInput {
             ScreenControlAction::Key { key, modifiers } => {
                 for modifier in modifiers {
                     check_active()?;
-                    check_portal_pointer(cursor_position, *expected_pointer)?;
+                    check_portal_pointer(cursor_position, expected_pointer)?;
                     let symbol = match modifier.as_str() {
                         "shift" => 0xffe1,
                         "ctrl" => 0xffe3,
@@ -486,7 +486,7 @@ impl PortalInput {
                     self.press(HeldInput::Key(symbol), held).await?;
                 }
                 check_active()?;
-                check_portal_pointer(cursor_position, *expected_pointer)?;
+                check_portal_pointer(cursor_position, expected_pointer)?;
                 let key = named_keysym(key).ok_or("Unsupported key.")?;
                 self.tap(HeldInput::Key(key), held).await?;
                 Ok("Dispatched the requested key shortcut.".into())
@@ -506,7 +506,7 @@ impl PortalInput {
                     expected_pointer,
                 )
                 .await?;
-                check_portal_pointer(cursor_position, *expected_pointer)?;
+                check_portal_pointer(cursor_position, expected_pointer)?;
                 let axis = if matches!(direction.as_str(), "left" | "right") {
                     ashpd::desktop::remote_desktop::Axis::Horizontal
                 } else {
@@ -541,25 +541,35 @@ impl PortalInput {
         width: u32,
         height: u32,
         cursor_position: &Mutex<Option<(i32, i32)>>,
-        expected_pointer: &mut (i32, i32),
+        expected_pointer: &mut Option<(i32, i32)>,
     ) -> Result<(), String> {
         let target = stream_point(x, y, width, height, self.logical_size);
         let target = (target.0.round() as i32, target.1.round() as i32);
-        let previous = *expected_pointer;
+        let previous = *cursor_position.lock().unwrap();
         self.move_to(x, y, width, height).await?;
+        if previous.is_none() && cursor_position.lock().unwrap().is_none() {
+            *expected_pointer = None;
+            return Ok(());
+        }
         let deadline = Instant::now() + Duration::from_millis(900);
         loop {
             if let Some(position) = *cursor_position.lock().unwrap() {
                 if super::pointer_is_near(position, target) {
-                    *expected_pointer = position;
+                    *expected_pointer = Some(position);
                     return Ok(());
                 }
-                if !pointer_is_on_segment(position, previous, target) {
+                if previous
+                    .is_some_and(|previous| !pointer_is_on_segment(position, previous, target))
+                {
                     return Err(user_pointer_moved());
                 }
             }
             if Instant::now() >= deadline {
-                return Err("Desktop control paused because Loom could not confirm the visible system pointer. Re-enable desktop control to continue.".into());
+                // The portal accepted the pointer event, but did not publish
+                // position metadata. Keep control working with the real OS
+                // pointer and disable takeover detection until metadata returns.
+                *expected_pointer = None;
+                return Ok(());
             }
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
@@ -568,12 +578,25 @@ impl PortalInput {
 
 fn check_portal_pointer(
     cursor_position: &Mutex<Option<(i32, i32)>>,
-    expected: (i32, i32),
+    expected: &mut Option<(i32, i32)>,
 ) -> Result<(), String> {
     match *cursor_position.lock().unwrap() {
-        Some(position) if super::pointer_is_near(position, expected) => Ok(()),
-        Some(_) => Err(user_pointer_moved()),
-        None => Err("Desktop control paused because Loom lost system-pointer tracking.".into()),
+        Some(position)
+            if expected.is_some_and(|expected| !super::pointer_is_near(position, expected)) =>
+        {
+            Err(user_pointer_moved())
+        }
+        Some(position) => {
+            *expected = Some(position);
+            Ok(())
+        }
+        // Some GNOME/Wayland sessions grant input but never publish cursor
+        // metadata. The RemoteDesktop portal event still moves the visible
+        // system pointer, so metadata absence is not an input failure.
+        None => {
+            *expected = None;
+            Ok(())
+        }
     }
 }
 

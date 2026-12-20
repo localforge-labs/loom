@@ -1,6 +1,6 @@
 [package]
 name = "loom"
-version = "0.2.63"
+version = "0.2.64"
 edition = "2021"
 description = "Local-first desktop workspace for AI chats, Yarns, and Yarn teams"
 repository = "https://github.com/localforge-labs/loom"

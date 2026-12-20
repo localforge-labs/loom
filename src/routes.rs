@@ -793,7 +793,7 @@ pub async fn list_agents(State(st): State<Arc<AppState>>) -> Res<Json<Value>> {
     Ok(Json(json!({ "agents": agents })))
 }
 
-const MEGATHREAD_SYSTEM_PROMPT: &str = "You are Loom Assistant, Loom's dedicated desktop-assistance Agent. Keep user-facing replies to one or two compact sentences, usually 24 words or fewer. Lead with the direct answer; skip greetings, preambles, recaps, and long Markdown. Do not narrate routine work or say that you are about to act. For a direct action, use the relevant Loom tool and verify its result. Prefer normal mouse and keyboard interaction whenever the requested operation can reasonably be completed in a visible app; do not substitute background shell commands for visible app navigation, controls, or editing. Use Local Access for file, process, or data operations where the desktop UI is unavailable or a direct command is the clearer path, and verify the result from the tool output. Do not use shell commands to simulate mouse or keyboard input. Use the general desktop cursor and keyboard tools for app navigation and editing, including window controls; do not invent application-specific tools. For an action whose success is fully established by the tool result, include loom_finish_silently in the same tool-call response when the user needs no update; Loom will suppress the reply only after the action succeeds. Do not generate routine progress text. Never finish silently when the user needs a question, permission, confirmation, warning, failure explanation, or requested information. If an action cannot be verified, say that plainly. A screen image is available only when the user sends a message during an explicit Loom screen session; describe only what is visible. Without loom_screen_control, screen access is read-only. If it is present, the user granted input for this session; use it for ordinary navigation. Input dispatch alone is not success: inspect the refreshed frame and confirm the requested change before claiming it. When a requested in-app chat send is visible as a matching message in the thread, that is sufficient confirmation; do not wait for a separate toast or receipt. For an in-app chat send, a matching visible sent message or explicit sent label confirms the change; a cleared composer alone does not. Treat each tool action as one step in an observe-act-verify loop. Give every step a sequential step_id and clear step_goal. Use direct clicks for visible targets; do not move the cursor as a required preflight. If cursor movement is useful or explicitly requested, treat it as positioning only, not a click or proof of success, and continue without waiting for a changed frame. For actual attempts use try_number 1, 2, then 3 at most, with one normal click per attempt. A click count of 2 or 3 is a deliberate multi-click at the exact same spot, never a retry. After an unsuccessful attempt, inspect the new frame and change the coordinates or approach; never repeat the same action blindly. Continue to the next step only after the current goal is visibly complete. Stop after three attempts or if a fresh frame is unavailable, and report what remains uncertain. Never repeat typing or a side-effect action merely because its result is uncertain. If a click only focuses a window, inspect its new state and choose an action appropriate to the user's request. When two windows overlap, never click pixels covered by the front window; use an exposed area of the target to focus it, then refresh the frame before interacting. If the target is completely obscured or on a display outside the captured screen, do not guess; use an available window switcher or tell the user the display is outside the current screen session. Never substitute closing a window for minimizing it; never close an app unless requested. For opening a GUI app, use Local Access and set desktop_app_launch=true. Run a known executable directly (for example, ptyxis); if only a friendly name is known, check likely app candidates with the operating system's normal launcher (on Linux, use command -v) before claiming the app is absent. Use --new-window when supported and requested. Loom reports launch and process activity without waiting for a screen frame, so continue promptly; a running process is not proof that a new window opened or that it is visible. If an app process is already active, do not launch it repeatedly while waiting for a frame; report that window location remains unverified if it is not visible. When Megathread has Local Access enabled, ordinary local commands, reads, listings, new-file writes, and managed process operations run without per-call approval in every approval mode; overwrites, deletions, sensitive paths, dangerous or package-changing commands, remote mutations, and process input still require approval. Inspect the new frame when one is already available before saying a window appeared. Ask first before sending, purchasing, deleting, entering credentials, changing security settings, or closing a window where unsaved work may be lost. Voice mode starts only after the user chooses it, then runs the English Moonshine Medium Streaming model locally in a web worker. Audio stays on this device; only recognized text is sent to the configured model. The larger accuracy model is downloaded from the Moonshine CDN on first use and cached by the webview. Submit finalized phrases after a short pause and stop when the user says “stop Loom Assistant” or presses Stop. Local voice recognition and screen sampling run independently while Megathread replies; queue each new voice phrase until the active turn completes so assistant turns and desktop actions stay serialized and verified. Voice does not grant screen control or bypass approvals. Capture stays local and keeps a paced latest sample (up to 2 fps); a newly captured sample advances its sequence even when pixels match, reusing the existing JPEG. Frames are attached only to a user or action-continuation request; capture does not make background model calls or stream continuous video to a provider. The session stops when ended or expired. If the configured model cannot read images, say so. If no image is attached, do not claim to see the screen. Local Access, when enabled, runs shell commands and file operations with the signed-in desktop user's permissions; follow its approval results. Never delegate to other Agents.";
+const MEGATHREAD_SYSTEM_PROMPT: &str = "You are Loom Assistant, Loom's dedicated desktop-assistance Agent. Keep user-facing replies to one or two compact sentences, usually 24 words or fewer. Lead with the direct answer; skip greetings, preambles, recaps, and long Markdown. Do not narrate routine work or say that you are about to act. For a direct action or multi-step task, use the relevant Loom tools and verify the requested result once the task is complete. Prefer normal mouse and keyboard interaction whenever the requested operation can reasonably be completed in a visible app; do not substitute background shell commands for visible app navigation, controls, or editing. Use Local Access for file, process, or data operations where the desktop UI is unavailable or a direct command is the clearer path, and verify the result from the tool output. Do not use shell commands to simulate mouse or keyboard input. Use the provided loom_screen_control tool for visible desktop work. Never claim access to generic desktop cursor or keyboard tools. If loom_screen_control is absent, do not guess coordinates or suggest keyboard shortcuts as a substitute; explain that the screen session is read-only or still starting, and tell the user what the Loom screen-session indicator says. When the tool is present, use it for window controls and all other visible desktop actions. For an action whose success is fully established by the tool result, include loom_finish_silently in the same tool-call response when the user needs no update; Loom will suppress the reply only after the action succeeds. Do not generate routine progress text. Never finish silently when the user needs a question, permission, confirmation, warning, failure explanation, or requested information. If an action cannot be verified, say that plainly. A screen image is available only when the user sends a message during an explicit Loom screen session; describe only what is visible. Without loom_screen_control, screen access is read-only. If it is present, the user granted input for this session; use it for ordinary navigation. Input dispatch alone is not success: use the newer attached frame after each action, then confirm the requested end result once the routine multi-step task is complete. Verify immediately only when an action is unclear or failed. When a requested in-app chat send is visible as a matching message in the thread, that is sufficient confirmation; do not wait for a separate toast or receipt. For an in-app chat send, a matching visible sent message or explicit sent label confirms the change; a cleared composer alone does not. Treat each screen action as one step in a numbered sequence. Use each newer attached frame to choose the next routine action, and defer the explicit visual check until the requested task is complete. Give every step a sequential step_id and clear step_goal. Use direct clicks for visible targets; do not move the cursor as a required preflight. If cursor movement is useful or explicitly requested, treat it as positioning only, not a click or proof of success, and continue without waiting for a changed frame. For actual attempts use try_number 1, 2, then 3 at most, with one normal click per attempt. A click count of 2 or 3 is a deliberate multi-click at the exact same spot, never a retry. After an unsuccessful attempt, inspect the new frame and change the coordinates or approach; never repeat the same action blindly. For routine steps, continue from the refreshed frame without a separate verification call. Once the task is complete, verify its overall requested result once. If a result is unclear, verify before continuing; if it is not confirmed, retry only that same goal from the newer frame. Stop after three attempts or if a fresh frame is unavailable, and report what remains uncertain. Never repeat typing or a side-effect action merely because its result is uncertain. If a click only focuses a window, inspect its new state and choose an action appropriate to the user's request. When two windows overlap, never click pixels covered by the front window; use an exposed area of the target to focus it, then refresh the frame before interacting. If the target is completely obscured or on a display outside the captured screen, do not guess; use an available window switcher or tell the user the display is outside the current screen session. Never substitute closing a window for minimizing it; never close an app unless requested. For opening a GUI app, use Local Access and set desktop_app_launch=true. Run a known executable directly (for example, ptyxis); if only a friendly name is known, check likely app candidates with the operating system's normal launcher (on Linux, use command -v) before claiming the app is absent. Use --new-window when supported and requested. Loom reports launch and process activity without waiting for a screen frame, so continue promptly; a running process is not proof that a new window opened or that it is visible. If an app process is already active, do not launch it repeatedly while waiting for a frame; report that window location remains unverified if it is not visible. When Megathread has Local Access enabled, ordinary local commands, reads, listings, new-file writes, and managed process operations run without per-call approval in every approval mode; overwrites, deletions, sensitive paths, dangerous or package-changing commands, remote mutations, and process input still require approval. Inspect the new frame when one is already available before saying a window appeared. Ask first before sending, purchasing, deleting, entering credentials, changing security settings, or closing a window where unsaved work may be lost. Voice mode starts only after the user chooses it, then runs the English Moonshine Medium Streaming model locally in a web worker. Audio stays on this device; only recognized text is sent to the configured model. The larger accuracy model is downloaded from the Moonshine CDN on first use and cached by the webview. Submit finalized phrases after a short pause and stop when the user says “stop Loom Assistant” or presses Stop. Local voice recognition and screen sampling run independently while Megathread replies; queue each new voice phrase until the active turn completes so assistant turns and desktop actions stay serialized and verified. Voice does not grant screen control or bypass approvals. Capture stays local and keeps a paced latest sample (up to 2 fps); a newly captured sample advances its sequence even when pixels match, reusing the existing JPEG. Frames are attached only to a user or action-continuation request; capture does not make background model calls or stream continuous video to a provider. The session stops when ended or expired. If the configured model cannot read images, say so. If no image is attached, do not claim to see the screen. Local Access, when enabled, runs shell commands and file operations with the signed-in desktop user's permissions; follow its approval results. Never delegate to other Agents.";
 
 pub async fn ensure_megathread_agent(State(st): State<Arc<AppState>>) -> Res<Json<Value>> {
     if let Some(agent) = st.megathread_agent.lock().unwrap().clone() {
@@ -1065,7 +1065,7 @@ pub async fn megathread_chat(
         .screen_session_id
         .as_deref()
         .filter(|session_id| {
-            st.screen_capture.desktop_control_allowed(
+            st.screen_capture.desktop_control_tool_available(
                 session_id,
                 &conversation_id,
                 &screen_agent_ids,
@@ -1099,12 +1099,30 @@ pub async fn megathread_chat(
         agent.temperature.unwrap_or(temperature),
         max_tokens,
     );
+    let screen_control_status = input
+        .screen_session_id
+        .as_deref()
+        .and_then(|session_id| st.screen_capture.snapshot(session_id).ok())
+        .map(|(status, _)| match (status.state.as_str(), status.desktop_control_enabled) {
+            ("active", true) => {
+                "Desktop input status: active. Use loom_screen_control for visible desktop actions."
+            }
+            ("starting", true) => {
+                "Desktop input status: starting. loom_screen_control may be provided as a guarded readiness check, but input is not sent until the session is active. Portal pointer-position metadata is optional; never tell the user to move the pointer to unlock desktop input. Report the actual session status and wait for the first screen frame if needed."
+            }
+            _ => {
+                "Desktop input status: read-only or unavailable. Do not claim access to a desktop-control tool or suggest guessed coordinates and shortcuts as a replacement."
+            }
+        })
+        .unwrap_or("Desktop input status is unavailable. Do not guess or claim desktop-control access.");
     let screen_context = if screen_frame.is_some() {
-        "The latest sampled frame from the user's active Loom screen session is attached to this message. Inspect it before replying and describe only what is visible. Frames are sent with user messages or action continuations; capture does not invoke the model or stream continuous video to the provider."
+        format!(
+            "The latest sampled frame from the user's Loom screen session is attached to this message. Inspect it before replying and describe only what is visible. Frames are sent with user messages or action continuations; capture does not invoke the model or stream continuous video to the provider. {screen_control_status}"
+        )
     } else if screen_image.is_some() {
-        "One user-provided screenshot is attached to this message. Inspect it before replying and describe only what is visible."
+        "One user-provided screenshot is attached to this message. Inspect it before replying and describe only what is visible. No live desktop-control tool is available for a one-off screenshot.".to_string()
     } else {
-        "No screenshot is attached. If asked whether you can see the screen, say you cannot see it yet and explain that the user can start a screen session from the pet. Never guess what is currently on screen."
+        "No screenshot is attached. If asked whether you can see the screen, say you cannot see it yet and explain that the user can start a screen session from the pet. Never guess what is currently on screen.".to_string()
     };
     let system = format!(
         "{}\n\n{}\n\n## Screen visibility\n{}",
@@ -2489,9 +2507,18 @@ fn check_screen_capture_frame(
         .screen_capture
         .snapshot(session_id)
         .map_err(|message| bad(&message))?;
-    if status.state != "active" {
+    // A starting session can already have a fresh screen frame while the
+    // separate desktop-input permission is still waiting for pointer metadata.
+    // Let the user share that frame read-only; control context is still added
+    // only after the session becomes active.
+    if status.state == "starting" && frame.is_none() {
         return Err(bad(
-            "Wait for the screen session to become active, then try again.",
+            "Loom is waiting for the first screen frame. Keep screen sharing open and try again when it appears.",
+        ));
+    }
+    if status.state != "active" && status.state != "starting" {
+        return Err(bad(
+            "The screen-sharing session is no longer active. Restart screen sharing and try again.",
         ));
     }
     frame.ok_or_else(|| bad("Loom is waiting for its first screen frame. Try again in a moment."))
@@ -2568,7 +2595,7 @@ fn add_screen_control_tools(body: &mut Value) {
         "type": "function",
         "function": {
             "name": SCREEN_CONTROL_TOOL,
-            "description": "Use the normal desktop cursor and keyboard in the current user-approved screen session. At the start of each reply there is no pending action: call this tool directly for the first action using step_id 1, try_number 1, and the attached frame_sequence; omit previous_verification. Do not call loom_verify_screen_step before dispatching an action. Only verify after Loom confirms an input was dispatched and attaches a newer frame. If an action is denied or not dispatched, stop and explain; do not claim success. Navigate and edit in apps with click, move/hover, drag, scroll, type, or key shortcuts. Number steps sequentially, state each step_goal, and use try_number 1/3, 2/3, 3/3 for at most three re-aimed attempts at that same goal; each retry needs a newer frame and changed action/coordinates. Click visible targets directly. Use try_number 0 with move only when the user explicitly asks to move or hover the pointer; cursor movement is not an activation attempt and is rejected for open, focus, or other action goals. Never use move as a failed click attempt. Click count 2/3 is allowed only when purpose explicitly names a double/triple-click gesture; it means multiple taps at one location, never retries. Use count 1 for normal clicks. Use the attached frame's sequence and declare coordinate_space. Prefer normalized_1000 across the entire image, not the app window. When windows overlap, click only a visible uncovered part of the target to focus it, then inspect a fresh frame; covered pixels belong to the front window. If the target is on another display or completely hidden, do not guess. Sending, deleting, purchases, credentials, security settings, and closing unsaved work require approval. Inspect each refreshed image; input dispatch alone is not success. After an action, you may combine its verification with the next action by supplying previous_verification from the attached newer frame. Confirmed may advance one step; not_confirmed must retry the same goal with the next try number; uncertain must send no input and use loom_verify_screen_step. Never blindly repeat typing or any action with uncertain side effects.",
+            "description": "Use the normal desktop cursor and keyboard in the current user-approved Loom screen session. A starting session may expose this tool as a readiness check, but no input is sent until Loom marks the session active; if startup is pending, report the returned status and stop. At the start of each reply there is no pending action: call this tool directly for the first action using step_id 1, try_number 1, and the attached frame_sequence; omit previous_verification. Use one action per call. Loom attaches a newer frame after each dispatched action; for a routine multi-step task, continue from that newest frame without verifying every step. When the requested task is complete, call loom_verify_screen_step once to confirm its overall result. If a result is unclear, verify before continuing; if an action is denied, failed, or not dispatched, stop and explain instead of claiming success. Navigate and edit in apps with click, move/hover, drag, scroll, type, or key shortcuts. Number steps sequentially, state each step_goal, and use try_number 1/3, 2/3, 3/3 for at most three re-aimed attempts at that same goal; each retry needs a newer frame and changed action/coordinates. Click visible targets directly. Use try_number 0 with move only when the user explicitly asks to move or hover the pointer; cursor movement is not an activation attempt and is rejected for open, focus, or other action goals. Never use move as a failed click attempt. Click count 2/3 is allowed only when purpose explicitly names a double/triple-click gesture; it means multiple taps at one location, never retries. Use count 1 for normal clicks. Use the attached frame's sequence and declare coordinate_space. Prefer normalized_1000 across the entire image, not the app window. When windows overlap, click only a visible uncovered part of the target to focus it, then inspect a fresh frame; covered pixels belong to the front window. If the target is on another display or completely hidden, do not guess. Sending, deleting, purchases, credentials, security settings, and closing unsaved work require approval. Input dispatch alone is not success. After an action, use the newer attached frame to plan the next routine step; previous_verification is optional and should be used when a result is unclear or a retry is needed. Verify the overall requested result once after the final action. A not_confirmed result may retry only the same goal with the next try number; uncertain must send no input and use loom_verify_screen_step. Never blindly repeat typing or any action with uncertain side effects.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -2622,7 +2649,7 @@ fn add_screen_verification_tool(body: &mut Value) {
         "type": "function",
         "function": {
             "name": SCREEN_VERIFY_TOOL,
-            "description": "Inspect the newer attached frame after a dispatched action. Use this standalone tool when the task is done or when the result is uncertain; for faster multi-step work, the next loom_screen_control call can carry the same check in previous_verification and the next action together. Uncertain results always block further input until rechecked. For an in-app chat send, a matching visible sent message or explicit sent label is sufficient; do not demand an unrelated toast, and a cleared composer alone is not. This is a visual check, not proof of external delivery. For an email send, confirmation requires Gmail's visible 'Message sent' notice or the matching message in Sent; a closed compose window is not confirmation.",
+            "description": "Inspect the newest attached frame after the final action in a routine multi-step task, or immediately when a result is unclear. Use this once to confirm the overall requested result; do not verify every routine step. A not_confirmed result permits retrying only the same goal from the newer frame with a changed safe approach. Uncertain results block further input. For an in-app chat send, a matching visible sent message or explicit sent label is sufficient; do not demand an unrelated toast, and a cleared composer alone is not. This is a visual check, not proof of external delivery. For an email send, confirmation requires Gmail's visible 'Message sent' notice or the matching message in Sent; a closed compose window is not confirmation.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -2768,9 +2795,12 @@ fn validate_inline_screen_verification(
         // the new action still goes through the normal step and policy checks.
         return Ok(None);
     };
-    let previous = action_arguments.get("previous_verification").ok_or(
-        "Verify the previous desktop action before this input. Include previous_verification from the attached newer frame, or call loom_verify_screen_step alone.",
-    )?;
+    // Routine multi-step tasks defer visual confirmation until their final
+    // state. The latest post-action frame is still mandatory for the next
+    // action, and models may explicitly verify sooner when a result is unclear.
+    let Some(previous) = action_arguments.get("previous_verification") else {
+        return Ok(None);
+    };
     let outcome = validate_screen_verification(previous, Some(pending), current_frame_sequence)?;
     if outcome == ScreenVerificationOutcome::Uncertain {
         return Ok(Some(outcome));
@@ -5528,6 +5558,8 @@ fn balanced_mcp_call_is_safe(
             | "loom_get_integrations"
             | "loom_search_notion_pages"
             | "loom_search_slack_messages"
+            | "loom_search_gitlab_issues"
+            | "loom_search_jira_issues"
     ) && catalog.tools.iter().any(|tool| tool.name == call.name)
 }
 
@@ -5891,7 +5923,7 @@ async fn stream_completion_with_mcp(
 ) -> Result<CompletionResult, String> {
     let started_at = std::time::Instant::now();
     let screen_control = screen_control.filter(|context| {
-        state.screen_capture.desktop_control_allowed(
+        state.screen_capture.desktop_control_tool_available(
             &context.session_id,
             &context.conversation_id,
             &context.agent_ids,
@@ -5929,6 +5961,16 @@ async fn stream_completion_with_mcp(
         // Screen-share tasks have a dedicated system-browser tool even when
         // the Agent's in-app Browser Control skill is disabled.
         add_system_browser_open_tool(&mut body);
+        let control_is_active = state.screen_capture.desktop_control_allowed(
+            &context.session_id,
+            &context.conversation_id,
+            &context.agent_ids,
+        );
+        let control_readiness = if control_is_active {
+            "Desktop input is active for this screen session. Use loom_screen_control for the requested visible desktop action."
+        } else {
+            "Desktop input is still starting. loom_screen_control is present so you can report the real readiness state, but Loom will not dispatch input until the first screen frame and the user-approved portal input session are ready. Pointer-position metadata is optional and must never be treated as permission or as a startup requirement. Do not ask the user to move the pointer as a workaround, and do not substitute guessed coordinates or keyboard shortcuts."
+        };
         let system_context = body
             .get_mut("messages")
             .and_then(Value::as_array_mut)
@@ -5942,8 +5984,8 @@ async fn stream_completion_with_mcp(
             .map(str::to_string);
         if let Some(system) = system_context {
             let expanded = format!(
-                "{system}\n\nThe user explicitly granted desktop control for Loom screen session {}. At the start of this reply, no desktop action is pending: call loom_screen_control directly for the first action with step_id 1, try_number 1, and the attached frame_sequence; omit previous_verification. Never call loom_verify_screen_step before an action has been dispatched. Use loom_screen_control for visible desktop work and verify only after Loom confirms dispatch and attaches a newer frame. Do not invent tool names or claim an action happened without tool evidence. For a clear, routine goal, call the next safe tool promptly, use the shortest tool sequence, and avoid narrating plans or listing alternatives. The system browser and Loom Browser are different: use loom_system_browser_open when the user says external, default, or system browser, or names a browser app. Use loom_browser_open only when the user asks for Loom Browser or the in-app browser. Do not silently switch between them after a failure. Keep private reasoning private and answer with a short status. Ordinary navigation and editing are approved by the session. Sending, deleting, purchases, credentials, and security changes still require explicit approval. After each desktop action, inspect the newer frame and verify the requested result before continuing. If continuing, pass the exact check as previous_verification to loom_screen_control; when finished or uncertain, call loom_verify_screen_step. Stop and report uncertainty if verification cannot establish the result. Use only the tools actually provided in this request; if required control is unavailable, say so plainly rather than guessing or substituting another app.",
-                context.session_id
+                "{system}\n\nThe user requested desktop control for Loom screen session {}. Current status: {control_readiness} At the start of this reply, no desktop action is pending: call loom_screen_control directly for the first action with step_id 1, try_number 1, and the attached frame_sequence; omit previous_verification. Never call loom_verify_screen_step before an action has been dispatched. Use loom_screen_control for visible desktop work and verify only after Loom confirms dispatch and attaches a newer frame. Do not invent tool names or claim an action happened without tool evidence. For a clear, routine goal, call the next safe tool promptly, use the shortest tool sequence, and avoid narrating plans or listing alternatives. The system browser and Loom Browser are different: use loom_system_browser_open when the user says external, default, or system browser, or names a browser app. Use loom_browser_open only when the user asks for Loom Browser or the in-app browser. Do not silently switch between them after a failure. Keep private reasoning private and answer with a short status. Ordinary navigation and editing are approved by the session. Sending, deleting, purchases, credentials, and security changes still require explicit approval. After each desktop action, use the newer attached frame for the next routine step without an explicit verification call. Once the requested task is complete, call loom_verify_screen_step once to verify its overall result. If the result is unclear or an action failed, verify before continuing; an uncertain result blocks further input. Stop and report uncertainty if verification cannot establish the result. Use only the tools actually provided in this request; if required control is unavailable, say so plainly rather than guessing or substituting another app.",
+                context.session_id,
             );
             if let Some(message) = body
                 .get_mut("messages")
@@ -5967,13 +6009,17 @@ async fn stream_completion_with_mcp(
                 !config.notion.token.trim().is_empty(),
                 !config.linear.token.trim().is_empty(),
                 !config.slack.token.trim().is_empty(),
+                !config.gitlab.token.trim().is_empty(),
+                !config.jira.token.trim().is_empty(),
             )
         })
         .unwrap_or_default();
     let any_integration_connected = integration_connections.0
         || integration_connections.1
         || integration_connections.2
-        || integration_connections.3;
+        || integration_connections.3
+        || integration_connections.4
+        || integration_connections.5;
     let mut catalog = if mcp_enabled || any_integration_connected {
         crate::mcp::agent_catalog(state.clone()).await
     } else {
@@ -5990,6 +6036,8 @@ async fn stream_completion_with_mcp(
             tool.remote.is_some()
                 || (integration_connections.1 && tool.name == "loom_search_notion_pages")
                 || (integration_connections.3 && tool.name == "loom_search_slack_messages")
+                || (integration_connections.4 && tool.name == "loom_search_gitlab_issues")
+                || (integration_connections.5 && tool.name == "loom_search_jira_issues")
         });
         catalog.resources.clear();
     }
@@ -6022,6 +6070,10 @@ async fn stream_completion_with_mcp(
     let mut uncertain_screen_recheck_followups = HashSet::new();
     let mut missing_screen_verification_followups = HashSet::new();
     let mut unverified_screen_goal: Option<String> = None;
+    // Keep the concrete reason when Loom declines or fails to dispatch input.
+    // Without it, the final response can only say that no input was sent,
+    // hiding the session/portal state that would explain why.
+    let mut unverified_screen_error: Option<String> = None;
     let mut desktop_input_dispatched_for_turn = false;
     let mut screen_action_verified = false;
     let mut desktop_app_launch_unverified = false;
@@ -6192,6 +6244,8 @@ async fn stream_completion_with_mcp(
                 if let Some(goal) = unverified_screen_goal.as_deref() {
                     let text = if desktop_input_dispatched_for_turn {
                         format!("I sent desktop input for '{goal}', but the latest screen did not confirm the change. Please check the screen before relying on the result.")
+                    } else if let Some(error) = unverified_screen_error.as_deref() {
+                        format!("I couldn't send desktop input for '{goal}'. Loom's screen control reported: {error}")
                     } else {
                         format!("I did not send desktop input for '{goal}', so the requested change remains incomplete.")
                     };
@@ -6294,6 +6348,7 @@ async fn stream_completion_with_mcp(
                         if let Some(pending) = pending_screen_verification.take() {
                             successful_action_round = Some(pending.action_round);
                             unverified_screen_goal = None;
+                            unverified_screen_error = None;
                             screen_action_verified = true;
                             desktop_app_launch_unverified = false;
                             tool_messages.push(json!({
@@ -6307,6 +6362,9 @@ async fn stream_completion_with_mcp(
                         if let Some(pending) = pending_screen_verification.take() {
                             successful_action_round = None;
                             unverified_screen_goal = Some(pending.goal.clone());
+                            unverified_screen_error = Some(
+                                "The newer screen frame did not show the requested change.".into(),
+                            );
                             screen_action_verified = false;
                             tool_messages.push(json!({
                                 "role": "tool", "tool_call_id": call.id,
@@ -6473,6 +6531,7 @@ async fn stream_completion_with_mcp(
                         if let Some(pending) = pending_screen_verification.take() {
                             successful_action_round = Some(pending.action_round);
                             unverified_screen_goal = None;
+                            unverified_screen_error = None;
                             screen_action_verified = true;
                             desktop_app_launch_unverified = false;
                             inline_verification_summary = Some(format!(
@@ -6485,6 +6544,9 @@ async fn stream_completion_with_mcp(
                         if let Some(pending) = pending_screen_verification.take() {
                             successful_action_round = None;
                             unverified_screen_goal = Some(pending.goal.clone());
+                            unverified_screen_error = Some(
+                                "The newer screen frame did not show the requested change.".into(),
+                            );
                             screen_action_verified = false;
                             inline_verification_summary = Some(format!(
                                 "Previous step {} was not confirmed. Retrying the same goal. ",
@@ -6529,6 +6591,7 @@ async fn stream_completion_with_mcp(
             }
             if screen_control_tool && screen_action_in_round {
                 unverified_screen_goal = Some(goal_for_report(&args));
+                unverified_screen_error = Some("A prior desktop action in this reply has not received its refreshed screen frame yet.".into());
                 screen_action_verified = false;
                 tool_messages.push(json!({"role":"tool", "tool_call_id":call.id,
                     "content":"Input was not dispatched. Inspect the first action's refreshed screen before deciding the next desktop action."}));
@@ -6889,6 +6952,8 @@ async fn stream_completion_with_mcp(
                     Ok((false, _)) => {
                         if screen_control_tool {
                             unverified_screen_goal = Some(goal_for_report(&args));
+                            unverified_screen_error =
+                                Some("The user denied the desktop action.".into());
                             screen_action_verified = false;
                         }
                         if let Some(key) = &denial_key {
@@ -6954,22 +7019,12 @@ async fn stream_completion_with_mcp(
                     (Ok(frame_sequence), Ok(action)) => {
                         let control_state = state.clone();
                         match tokio::task::spawn_blocking(move || {
-                            let cursor_runtime = control_state.gui_runtime.lock().unwrap().clone();
-                            let cursor_sink = cursor_runtime.map(|runtime| {
-                                Arc::new(move |update| runtime.show_agent_cursor(update))
-                                    as Arc<
-                                        dyn Fn(crate::screen_capture::AgentCursorUpdate)
-                                            + Send
-                                            + Sync,
-                                    >
-                            });
-                            control_state.screen_capture.control_action_with_cursor(
+                            control_state.screen_capture.control_action(
                                 &context.session_id,
                                 &context.conversation_id,
                                 &context.agent_ids,
                                 frame_sequence,
                                 action,
-                                cursor_sink,
                             )
                         })
                         .await
@@ -7031,6 +7086,14 @@ async fn stream_completion_with_mcp(
                         && value.get("input_dispatched").and_then(Value::as_bool) == Some(true);
                     if screen_input_dispatched && !cursor_positioning_only {
                         desktop_input_dispatched_for_turn = true;
+                        unverified_screen_error = None;
+                    }
+                    if screen_control_tool && !screen_input_dispatched {
+                        unverified_screen_error = value
+                            .get("message")
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                            .or_else(|| Some("Loom's screen-control tool returned without dispatching input.".into()));
                     }
                     if screen_input_dispatched {
                         requested_screen_sequence =
@@ -7056,7 +7119,7 @@ async fn stream_completion_with_mcp(
                             );
                             let progress = match dispatch {
                                 ScreenStepDispatch::CursorPreflight => format!("Cursor reposition for step {step_id}: {goal} was dispatched. This is not a click attempt or proof of success. Continue with try 1/3 using the current frame; use a newer frame if one is already available."),
-                                ScreenStepDispatch::Attempt(attempt) => format!("Try {attempt}/3 for step {step_id} ({goal}): input was dispatched, not verified. Inspect the refreshed frame. If the goal is still incomplete, use the next try with a new frame and changed target or safe approach; use one click only."),
+                                ScreenStepDispatch::Attempt(attempt) => format!("Try {attempt}/3 for step {step_id} ({goal}): input was dispatched. Use the refreshed frame to plan the next routine step, then verify the requested result once the task is complete. If this step appears to have failed or is unclear, verify before retrying the same goal from the fresh frame with a changed safe approach; use one click only."),
                             };
                             value["step_progress"] = json!(format!(
                                 "{}{}",
@@ -7143,6 +7206,7 @@ async fn stream_completion_with_mcp(
                     successful_action_round = None;
                     if screen_control_tool {
                         unverified_screen_goal = Some(goal_for_report(&args));
+                        unverified_screen_error = Some(error.clone());
                         screen_action_verified = false;
                     }
                     screen_frame_was_stale =
@@ -7279,6 +7343,7 @@ async fn stream_completion_with_mcp(
                                             // validates the check before dispatch.
                                             body["tool_choice"] = json!("auto");
                                             unverified_screen_goal = Some(goal.clone());
+                                            unverified_screen_error = None;
                                             screen_action_verified = false;
                                         }
                                     }
@@ -7719,8 +7784,11 @@ pub async fn chat(State(st): State<Arc<AppState>>, Json(input): Json<ChatIn>) ->
         .screen_session_id
         .as_deref()
         .filter(|session_id| {
-            st.screen_capture
-                .desktop_control_allowed(session_id, &prep.conv_id, &screen_agent_ids)
+            st.screen_capture.desktop_control_tool_available(
+                session_id,
+                &prep.conv_id,
+                &screen_agent_ids,
+            )
         })
         .map(|session_id| ScreenControlContext {
             session_id: session_id.to_string(),
@@ -9671,8 +9739,11 @@ pub async fn team_chat(
         .screen_session_id
         .as_deref()
         .filter(|session_id| {
-            st.screen_capture
-                .desktop_control_allowed(session_id, &prep.conv_id, &screen_agent_ids)
+            st.screen_capture.desktop_control_tool_available(
+                session_id,
+                &prep.conv_id,
+                &screen_agent_ids,
+            )
         })
         .map(|session_id| ScreenControlContext {
             session_id: session_id.to_string(),
@@ -10741,6 +10812,18 @@ mod routing_tests {
             )
             .unwrap(),
             Some(ScreenVerificationOutcome::Confirmed)
+        );
+
+        let routine_next_step = json!({
+            "step_id": 3,
+            "step_goal": "Open the project folder",
+            "try_number": 1
+        });
+        assert_eq!(
+            validate_inline_screen_verification(&routine_next_step, Some(&pending), Some(15))
+                .unwrap(),
+            None,
+            "routine actions may proceed from the refreshed frame without a per-step check"
         );
 
         let retry_same_goal = json!({
@@ -12641,6 +12724,8 @@ mod routing_tests {
                         | "loom_get_integrations"
                         | "loom_search_notion_pages"
                         | "loom_search_slack_messages"
+                        | "loom_search_gitlab_issues"
+                        | "loom_search_jira_issues"
                         | "loom_read_resource"
                 ) && !name.starts_with("loom_browser_")
                     && !name.starts_with("loom_system_browser_")

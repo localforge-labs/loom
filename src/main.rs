@@ -149,6 +149,10 @@ pub struct Config {
     #[serde(default)]
     pub slack: integrations::SlackIntegration,
     #[serde(default)]
+    pub gitlab: integrations::GitLabIntegration,
+    #[serde(default)]
+    pub jira: integrations::JiraIntegration,
+    #[serde(default)]
     pub skills: Vec<Skill>,
     #[serde(default)]
     pub builtin_skill_overrides: BTreeMap<String, String>,
@@ -910,6 +914,26 @@ fn build_app(
         .route(
             "/api/integrations/slack/search",
             post(integrations::slack_search),
+        )
+        .route(
+            "/api/integrations/gitlab",
+            get(integrations::gitlab_status)
+                .post(integrations::gitlab_connect)
+                .delete(integrations::gitlab_disconnect),
+        )
+        .route(
+            "/api/integrations/gitlab/search",
+            post(integrations::gitlab_search),
+        )
+        .route(
+            "/api/integrations/jira",
+            get(integrations::jira_status)
+                .post(integrations::jira_connect)
+                .delete(integrations::jira_disconnect),
+        )
+        .route(
+            "/api/integrations/jira/search",
+            post(integrations::jira_search),
         )
         .route("/api/fs/list", get(routes::fs_list))
         .route("/api/fs/read", get(routes::fs_read))

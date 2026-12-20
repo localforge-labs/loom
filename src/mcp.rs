@@ -399,6 +399,26 @@ pub(crate) async fn agent_call_tool(
                 .map_err(|error| error.message)?;
             serde_json::to_value(result.0)
         }
+        "loom_search_gitlab_issues" => {
+            let input =
+                serde_json::from_value::<crate::integrations::IntegrationSearchInput>(arguments)
+                    .map_err(|error| format!("Invalid GitLab search request: {error}"))?;
+            let result = server
+                .search_gitlab_issues(Parameters(input))
+                .await
+                .map_err(|error| error.message)?;
+            serde_json::to_value(result.0)
+        }
+        "loom_search_jira_issues" => {
+            let input =
+                serde_json::from_value::<crate::integrations::IntegrationSearchInput>(arguments)
+                    .map_err(|error| format!("Invalid Jira search request: {error}"))?;
+            let result = server
+                .search_jira_issues(Parameters(input))
+                .await
+                .map_err(|error| error.message)?;
+            serde_json::to_value(result.0)
+        }
         _ => return Err(format!("Unknown Loom MCP tool: {name}")),
     }
     .map_err(|error| error.to_string())?;
@@ -547,6 +567,8 @@ impl LoomMcpServer {
             notion_connected: !config.notion.token.trim().is_empty(),
             linear_connected: !config.linear.token.trim().is_empty(),
             slack_connected: !config.slack.token.trim().is_empty(),
+            gitlab_connected: !config.gitlab.token.trim().is_empty(),
+            jira_connected: !config.jira.token.trim().is_empty(),
             cloud_sync_configured: crate::db::env_var("LOOM_CLOUD_URL")
                 .is_some_and(|url| !url.trim().is_empty()),
         }
@@ -711,7 +733,7 @@ impl LoomMcpServer {
     /// Read whether supported integrations are connected or configured.
     #[tool(
         name = "loom_get_integrations",
-        description = "Read GitHub, Notion, Linear, Slack, and cloud-endpoint configuration status without returning account identifiers, tokens, or secrets.",
+        description = "Read GitHub, GitLab, Jira, Notion, Linear, Slack, and cloud-endpoint configuration status without returning account identifiers, tokens, or secrets.",
         annotations(title = "Get integration status", read_only_hint = true)
     )]
     pub async fn get_integrations(&self) -> Json<IntegrationSummary> {
@@ -750,6 +772,46 @@ impl LoomMcpServer {
     ) -> Result<Json<Value>, ErrorData> {
         self.refresh_config();
         crate::integrations::slack_search(
+            axum::extract::State(self.state.clone()),
+            axum::Json(input),
+        )
+        .await
+        .map(|axum::Json(value)| Json(value))
+        .map_err(|error| ErrorData::internal_error(error.1, None))
+    }
+
+    /// Search issues visible to the connected GitLab account.
+    #[tool(
+        name = "loom_search_gitlab_issues",
+        description = "Search issues visible to the connected GitLab account. Read-only; requires a connected GitLab access token.",
+        annotations(title = "Search GitLab issues", read_only_hint = true)
+    )]
+    pub async fn search_gitlab_issues(
+        &self,
+        Parameters(input): Parameters<crate::integrations::IntegrationSearchInput>,
+    ) -> Result<Json<Value>, ErrorData> {
+        self.refresh_config();
+        crate::integrations::gitlab_search(
+            axum::extract::State(self.state.clone()),
+            axum::Json(input),
+        )
+        .await
+        .map(|axum::Json(value)| Json(value))
+        .map_err(|error| ErrorData::internal_error(error.1, None))
+    }
+
+    /// Search issues visible to the connected Jira Cloud account.
+    #[tool(
+        name = "loom_search_jira_issues",
+        description = "Search issues visible to the connected Jira Cloud account. Read-only; requires a connected Jira account and API token.",
+        annotations(title = "Search Jira issues", read_only_hint = true)
+    )]
+    pub async fn search_jira_issues(
+        &self,
+        Parameters(input): Parameters<crate::integrations::IntegrationSearchInput>,
+    ) -> Result<Json<Value>, ErrorData> {
+        self.refresh_config();
+        crate::integrations::jira_search(
             axum::extract::State(self.state.clone()),
             axum::Json(input),
         )
@@ -914,6 +976,8 @@ struct IntegrationSummary {
     notion_connected: bool,
     linear_connected: bool,
     slack_connected: bool,
+    gitlab_connected: bool,
+    jira_connected: bool,
     cloud_sync_configured: bool,
 }
 

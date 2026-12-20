@@ -47,6 +47,33 @@ pub struct SlackIntegration {
     pub user: String,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct GitLabIntegration {
+    #[serde(default)]
+    pub token: String,
+    #[serde(default)]
+    pub account: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct JiraIntegration {
+    #[serde(default)]
+    pub token: String,
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub site: String,
+    #[serde(default)]
+    pub account: String,
+}
+
+#[derive(Deserialize)]
+pub struct JiraConnectInput {
+    token: String,
+    email: String,
+    site: String,
+}
+
 #[derive(Deserialize)]
 pub struct IntegrationTokenInput {
     token: String,
@@ -822,4 +849,256 @@ pub async fn slack_search(
         .cloned()
         .unwrap_or_else(|| json!([]));
     Ok(Json(json!({ "messages": matches })))
+}
+
+async fn gitlab_request(token: &str, path: &str) -> Result<Value, ApiError> {
+    let result = reqwest::Client::new()
+        .get(format!("https://gitlab.com/api/v4{path}"))
+        .header("PRIVATE-TOKEN", token)
+        .header(reqwest::header::ACCEPT, "application/json")
+        .send()
+        .await
+        .map_err(|_| response(StatusCode::BAD_GATEWAY, "Could not reach GitLab."))?;
+    service_json_error(result, "GitLab").await
+}
+
+pub async fn gitlab_status(State(st): State<Arc<AppState>>) -> Json<Value> {
+    let integration = st.config.lock().unwrap().gitlab.clone();
+    Json(json!({
+        "connected": !integration.token.is_empty(),
+        "account": if integration.token.is_empty() { None } else { Some(integration.account) },
+    }))
+}
+
+pub async fn gitlab_connect(
+    State(st): State<Arc<AppState>>,
+    Json(input): Json<IntegrationTokenInput>,
+) -> Result<Json<Value>, ApiError> {
+    let token = check_token(&input.token)?;
+    let user = gitlab_request(token, "/user").await?;
+    let account = user
+        .get("username")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| {
+            response(
+                StatusCode::BAD_GATEWAY,
+                "GitLab did not return an account name.",
+            )
+        })?
+        .to_string();
+    let (updated, previous) = {
+        let mut config = st.config.lock().unwrap();
+        let previous = config.gitlab.clone();
+        config.gitlab = GitLabIntegration {
+            token: token.to_string(),
+            account: account.clone(),
+        };
+        (config.clone(), previous)
+    };
+    if let Err(error) = save_config(&updated) {
+        st.config.lock().unwrap().gitlab = previous;
+        return Err(error);
+    }
+    Ok(Json(json!({ "connected": true, "account": account })))
+}
+
+pub async fn gitlab_disconnect(State(st): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
+    let updated = {
+        let mut config = st.config.lock().unwrap();
+        config.gitlab = GitLabIntegration::default();
+        config.clone()
+    };
+    save_config(&updated)?;
+    Ok(Json(json!({ "connected": false })))
+}
+
+pub async fn gitlab_search(
+    State(st): State<Arc<AppState>>,
+    Json(input): Json<IntegrationSearchInput>,
+) -> Result<Json<Value>, ApiError> {
+    let query = validated_query(&input.query)?;
+    let token = st.config.lock().unwrap().gitlab.token.clone();
+    if token.is_empty() {
+        return Err(response(
+            StatusCode::UNAUTHORIZED,
+            "Connect GitLab before searching.",
+        ));
+    }
+    let payload = gitlab_request(
+        &token,
+        &format!(
+            "/search?scope=issues&search={}",
+            percent_encode_query(query)
+        ),
+    )
+    .await?;
+    let issues = payload.as_array().cloned().unwrap_or_default();
+    Ok(Json(json!({ "gitlab_issues": issues })))
+}
+
+// Query values are percent-encoded without changing the endpoint's static path.
+fn percent_encode_query(value: &str) -> String {
+    let mut encoded = String::new();
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            encoded.push(byte as char);
+        } else {
+            use std::fmt::Write;
+            let _ = write!(encoded, "%{byte:02X}");
+        }
+    }
+    encoded
+}
+
+fn jira_site(site: &str) -> Result<String, ApiError> {
+    let site = site.trim().trim_end_matches('/');
+    let normalized = if site.starts_with("https://") {
+        site.to_string()
+    } else {
+        format!("https://{site}")
+    };
+    let url = reqwest::Url::parse(&normalized).map_err(|_| {
+        response(
+            StatusCode::BAD_REQUEST,
+            "Enter a valid Jira Cloud site URL.",
+        )
+    })?;
+    let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
+    if url.scheme() != "https"
+        || !host.ends_with(".atlassian.net")
+        || host.len() <= ".atlassian.net".len()
+        || url.path() != "/"
+        || url.query().is_some()
+        || url.username() != ""
+        || url.password().is_some()
+    {
+        return Err(response(
+            StatusCode::BAD_REQUEST,
+            "Use an HTTPS Jira Cloud site ending in .atlassian.net.",
+        ));
+    }
+    Ok(format!("https://{host}"))
+}
+
+async fn jira_request(
+    site: &str,
+    email: &str,
+    token: &str,
+    path: &str,
+    body: Option<Value>,
+) -> Result<Value, ApiError> {
+    let url = format!("{site}/rest/api/3{path}");
+    let client = reqwest::Client::new();
+    let request = if let Some(body) = body {
+        client.post(url).json(&body)
+    } else {
+        client.get(url)
+    };
+    let result = request
+        .basic_auth(email, Some(token))
+        .header(reqwest::header::ACCEPT, "application/json")
+        .send()
+        .await
+        .map_err(|_| response(StatusCode::BAD_GATEWAY, "Could not reach Jira."))?;
+    service_json_error(result, "Jira").await
+}
+
+pub async fn jira_status(State(st): State<Arc<AppState>>) -> Json<Value> {
+    let integration = st.config.lock().unwrap().jira.clone();
+    Json(json!({
+        "connected": !integration.token.is_empty(),
+        "account": if integration.token.is_empty() { None } else { Some(integration.account) },
+    }))
+}
+
+pub async fn jira_connect(
+    State(st): State<Arc<AppState>>,
+    Json(input): Json<JiraConnectInput>,
+) -> Result<Json<Value>, ApiError> {
+    let token = check_token(&input.token)?;
+    let email = input.email.trim();
+    if email.is_empty() || email.len() > 320 || !email.contains('@') {
+        return Err(response(
+            StatusCode::BAD_REQUEST,
+            "Enter the Atlassian account email for this API token.",
+        ));
+    }
+    let site = jira_site(&input.site)?;
+    let user = jira_request(&site, email, token, "/myself", None).await?;
+    let account = user
+        .get("displayName")
+        .and_then(Value::as_str)
+        .or_else(|| user.get("emailAddress").and_then(Value::as_str))
+        .unwrap_or("Jira account")
+        .to_string();
+    let (updated, previous) = {
+        let mut config = st.config.lock().unwrap();
+        let previous = config.jira.clone();
+        config.jira = JiraIntegration {
+            token: token.to_string(),
+            email: email.to_string(),
+            site,
+            account: account.clone(),
+        };
+        (config.clone(), previous)
+    };
+    if let Err(error) = save_config(&updated) {
+        st.config.lock().unwrap().jira = previous;
+        return Err(error);
+    }
+    Ok(Json(json!({ "connected": true, "account": account })))
+}
+
+pub async fn jira_disconnect(State(st): State<Arc<AppState>>) -> Result<Json<Value>, ApiError> {
+    let updated = {
+        let mut config = st.config.lock().unwrap();
+        config.jira = JiraIntegration::default();
+        config.clone()
+    };
+    save_config(&updated)?;
+    Ok(Json(json!({ "connected": false })))
+}
+
+pub async fn jira_search(
+    State(st): State<Arc<AppState>>,
+    Json(input): Json<IntegrationSearchInput>,
+) -> Result<Json<Value>, ApiError> {
+    let query = validated_query(&input.query)?;
+    let integration = st.config.lock().unwrap().jira.clone();
+    if integration.token.is_empty() {
+        return Err(response(
+            StatusCode::UNAUTHORIZED,
+            "Connect Jira before searching.",
+        ));
+    }
+    let escaped = query.replace('\\', "\\\\").replace('"', "\\\"");
+    let payload = jira_request(
+        &integration.site,
+        &integration.email,
+        &integration.token,
+        "/search/jql",
+        Some(json!({
+            "jql": format!(r#"text ~ "{escaped}" ORDER BY updated DESC"#),
+            "maxResults": 10,
+            "fields": ["summary", "description", "status", "assignee", "project", "updated"]
+        })),
+    )
+    .await?;
+    let issues = payload.get("issues").cloned().unwrap_or_else(|| json!([]));
+    let issues = issues.as_array().into_iter().flatten().map(|issue| {
+        let fields = issue.get("fields").unwrap_or(&Value::Null);
+        let key = issue.get("key").and_then(Value::as_str).unwrap_or_default();
+        json!({
+            "key": key,
+            "summary": fields.get("summary").and_then(Value::as_str).unwrap_or("Untitled issue"),
+            "description": fields.get("description").map(|value| value.to_string()),
+            "url": format!("{}/browse/{key}", integration.site),
+            "status": fields.pointer("/status/name").and_then(Value::as_str),
+            "assignee": fields.pointer("/assignee/displayName").and_then(Value::as_str),
+            "project": fields.pointer("/project/name").and_then(Value::as_str),
+            "updated": fields.get("updated").and_then(Value::as_str),
+        })
+    }).collect::<Vec<_>>();
+    Ok(Json(json!({ "jira_issues": issues })))
 }

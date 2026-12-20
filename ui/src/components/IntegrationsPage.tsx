@@ -64,6 +64,7 @@ const EXTERNAL_INTEGRATIONS: Record<ExternalIntegrationName, {
   placeholder: string;
   helpUrl: string;
   helpLabel: string;
+  needsJiraDetails?: boolean;
 }> = {
   notion: {
     name: "Notion",
@@ -92,12 +93,33 @@ const EXTERNAL_INTEGRATIONS: Record<ExternalIntegrationName, {
     helpUrl: "https://api.slack.com/apps",
     helpLabel: "Manage Slack apps and tokens",
   },
+  gitlab: {
+    name: "GitLab",
+    summary: "Search issues across projects available to your GitLab account.",
+    permissions: "Create a GitLab personal access token with read_api and read_user scopes. Loom uses it to verify your account and search issues; it does not write to GitLab.",
+    tokenLabel: "GitLab personal access token",
+    placeholder: "glpat-…",
+    helpUrl: "https://gitlab.com/-/user_settings/personal_access_tokens",
+    helpLabel: "Manage GitLab access tokens",
+  },
+  jira: {
+    name: "Jira",
+    summary: "Search issues in your Jira Cloud site.",
+    permissions: "Create an Atlassian API token. Connect with the Atlassian account email and Jira Cloud site associated with it. Loom uses Jira's read-only issue search API; it does not create or change issues.",
+    tokenLabel: "Atlassian API token",
+    placeholder: "Paste your API token",
+    helpUrl: "https://id.atlassian.com/manage-profile/security/api-tokens",
+    helpLabel: "Manage Atlassian API tokens",
+    needsJiraDetails: true,
+  },
 };
 
 const EXTERNAL_INTEGRATION_ICON_TONES: Record<ExternalIntegrationName, string> = {
   notion: "bg-white text-black dark:bg-white dark:text-black",
   linear: "bg-[#5E6AD2] text-white",
   slack: "bg-white text-[#611f69] dark:bg-white",
+  gitlab: "bg-[#fc6d26] text-white",
+  jira: "bg-[#1868db] text-white",
 };
 
 function ExternalIntegrationIcon({ service, className = "size-11" }: { service: ExternalIntegrationName; className?: string }) {
@@ -115,6 +137,8 @@ function ExternalIntegrationMark({ service }: { service: ExternalIntegrationName
       {service === "notion" && <path fill="currentColor" d="M4.459 4.208c.746.606 1.026.56 2.428.466l13.215-.793c.28 0 .047-.28-.046-.326L17.86 1.968c-.42-.326-.981-.7-2.055-.607L3.01 2.295c-.466.046-.56.28-.374.466zm.793 3.08v13.904c0 .747.373 1.027 1.214.98l14.523-.84c.841-.046.935-.56.935-1.167V6.354c0-.606-.233-.933-.748-.887l-15.177.887c-.56.047-.747.327-.747.933zm14.337.745c.093.42 0 .84-.42.888l-.7.14v10.264c-.608.327-1.168.514-1.635.514-.748 0-.935-.234-1.495-.933l-4.577-7.186v6.952L12.21 19s0 .84-1.168.84l-3.222.186c-.093-.186 0-.653.327-.746l.84-.233V9.854L7.822 9.76c-.094-.42.14-1.026.793-1.073l3.456-.233 4.764 7.279v-6.44l-1.215-.139c-.093-.514.28-.887.747-.933zM1.936 1.035l13.31-.98c1.634-.14 2.055-.047 3.082.7l4.249 2.986c.7.513.934.653.934 1.213v16.378c0 1.026-.373 1.634-1.68 1.726l-15.458.934c-.98.047-1.448-.093-1.962-.747l-3.129-4.06c-.56-.747-.793-1.306-.793-1.96V2.667c0-.839.374-1.54 1.447-1.632z" />}
       {service === "linear" && <path fill="currentColor" d="M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z" />}
       {service === "slack" && <path fill="currentColor" d="M5.042 15.165a2.528 2.528 0 0 1-2.52 2.523A2.528 2.528 0 0 1 0 15.165a2.527 2.527 0 0 1 2.522-2.52h2.52v2.52zM6.313 15.165a2.527 2.527 0 0 1 2.521-2.52 2.527 2.527 0 0 1 2.521 2.52v6.313A2.528 2.528 0 0 1 8.834 24a2.528 2.528 0 0 1-2.521-2.522v-6.313zM8.834 5.042a2.528 2.528 0 0 1-2.521-2.52A2.528 2.528 0 0 1 8.834 0a2.528 2.528 0 0 1 2.521 2.522v2.52H8.834zM8.834 6.313a2.528 2.528 0 0 1 2.521 2.521 2.528 2.528 0 0 1-2.521 2.521H2.522A2.528 2.528 0 0 1 0 8.834a2.528 2.528 0 0 1 2.522-2.521h6.312zM18.956 8.834a2.528 2.528 0 0 1 2.522-2.521A2.528 2.528 0 0 1 24 8.834a2.528 2.528 0 0 1-2.522 2.521h-2.522V8.834zM17.688 8.834a2.528 2.528 0 0 1-2.523 2.521 2.527 2.527 0 0 1-2.52-2.521V2.522A2.527 2.527 0 0 1 15.165 0a2.528 2.528 0 0 1 2.523 2.522v6.312zM15.165 18.956a2.528 2.528 0 0 1 2.523 2.522A2.528 2.528 0 0 1 15.165 24a2.527 2.527 0 0 1-2.52-2.522v-2.522h2.52zM15.165 17.688a2.527 2.527 0 0 1-2.52-2.523 2.526 2.526 0 0 1 2.52-2.52h6.313A2.527 2.527 0 0 1 24 15.165a2.528 2.528 0 0 1-2.522 2.523h-6.313z" />}
+      {service === "gitlab" && <path fill="currentColor" d="M23.955 13.587 22.5 9.16 19.616.283a.75.75 0 0 0-1.426 0l-2.884 8.877H8.694L5.81.283a.75.75 0 0 0-1.426 0L1.5 9.16.045 13.587a1.5 1.5 0 0 0 .543 1.677l11.04 8.023a.75.75 0 0 0 .874 0l11.04-8.023a1.5 1.5 0 0 0 .543-1.677Z" />}
+      {service === "jira" && <><path fill="currentColor" d="M11.53 2.08 2.14 11.47a1.82 1.82 0 0 0 0 2.57l8.39 8.39a1.82 1.82 0 0 0 2.57 0l8.39-8.39a1.82 1.82 0 0 0 0-2.57l-8.39-9.39a1.11 1.11 0 0 0-1.57 0Z"/><path fill="#fff" d="m12 7.1 4.9 4.9-4.9 4.9L7.1 12 12 7.1Z"/></>}
     </svg>
   );
 }
@@ -132,6 +156,18 @@ function toIntegrationResults(service: ExternalIntegrationName, response: Extern
     subtitle: [item.state?.name, item.assignee?.name, item.team?.name].filter(Boolean).join(" · ") || item.description || "Linear issue",
     url: item.url,
   }));
+  if (service === "jira") return (response.jira_issues || []).map((item) => ({
+    id: item.key || item.url || item.summary || "jira-issue",
+    title: [item.key, item.summary].filter(Boolean).join(" · ") || "Untitled issue",
+    subtitle: [item.project, item.status, item.assignee].filter(Boolean).join(" · ") || "Jira issue",
+    url: item.url,
+  }));
+  if (service === "gitlab") return (response.gitlab_issues || []).map((item) => ({
+    id: item.id || item.web_url || item.title || "gitlab-issue",
+    title: item.title || "GitLab issue",
+    subtitle: [item.references?.full, item.state, item.author?.name].filter(Boolean).join(" · ") || "GitLab issue",
+    url: item.web_url,
+  }));
   return (response.messages || []).map((item) => ({
     id: item.ts || item.permalink || item.text || "slack-message",
     title: item.text || "Slack message",
@@ -144,6 +180,8 @@ function ExternalIntegrationDetail({ service }: { service: ExternalIntegrationNa
   const definition = EXTERNAL_INTEGRATIONS[service];
   const [status, setStatus] = useState<ExternalIntegrationStatus | null>(null);
   const [token, setToken] = useState("");
+  const [jiraEmail, setJiraEmail] = useState("");
+  const [jiraSite, setJiraSite] = useState("");
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<ReturnType<typeof toIntegrationResults>>([]);
   const [hasSearched, setHasSearched] = useState(false);
@@ -169,7 +207,9 @@ function ExternalIntegrationDetail({ service }: { service: ExternalIntegrationNa
     setBusy(true);
     setError("");
     try {
-      setStatus(await api.connectExternalIntegration(service, token.trim()));
+      setStatus(await api.connectExternalIntegration(service, token.trim(), service === "jira"
+        ? { email: jiraEmail.trim(), site: jiraSite.trim() }
+        : undefined));
       setToken("");
       setResults([]);
       setHasSearched(false);
@@ -237,6 +277,12 @@ function ExternalIntegrationDetail({ service }: { service: ExternalIntegrationNa
             </div>
           ) : (
             <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void connect(); }}>
+              {definition.needsJiraDetails && <>
+                <label htmlFor="jira-integration-email" className="text-sm font-medium">Atlassian account email</label>
+                <Input id="jira-integration-email" type="email" autoComplete="email" value={jiraEmail} onChange={(event) => setJiraEmail(event.target.value)} placeholder="you@example.com" disabled={busy} />
+                <label htmlFor="jira-integration-site" className="text-sm font-medium">Jira Cloud site</label>
+                <Input id="jira-integration-site" value={jiraSite} onChange={(event) => setJiraSite(event.target.value)} placeholder="your-workspace.atlassian.net" disabled={busy} />
+              </>}
               <label htmlFor={`${service}-integration-token`} className="text-sm font-medium">{definition.tokenLabel}</label>
               <Input
                 id={`${service}-integration-token`}
@@ -252,7 +298,7 @@ function ExternalIntegrationDetail({ service }: { service: ExternalIntegrationNa
                 <a className="inline-flex items-center gap-1 text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground" href={definition.helpUrl} target="_blank" rel="noreferrer">
                   {definition.helpLabel} <ExternalLink className="size-3.5" />
                 </a>
-                <Button type="submit" disabled={!token.trim() || busy}>
+                <Button type="submit" disabled={!token.trim() || (definition.needsJiraDetails && (!jiraEmail.trim() || !jiraSite.trim())) || busy}>
                   {busy ? <Loader2 className="animate-spin" /> : <ShieldCheck />} Connect
                 </Button>
               </div>
@@ -819,6 +865,8 @@ export default function IntegrationsPage({
     notion: { connected: false, account: null },
     linear: { connected: false, account: null },
     slack: { connected: false, account: null },
+    gitlab: { connected: false, account: null },
+    jira: { connected: false, account: null },
   });
   const [repos, setRepos] = useState<GitHubRepo[]>([]);
   const [filter, setFilter] = useState("");
@@ -855,7 +903,7 @@ export default function IntegrationsPage({
   const specialAgentDetail = specialAgents.find((agent) => agent.id === specialAgentDetailId) || null;
   const specialAgentConfigured = agents.some((agent) => agent.id === specialAgentDetailId && agent.is_special);
   const githubDetailOpen = routeHash === "#/integrations/github";
-  const externalDetailMatch = routeHash.match(/^#\/integrations\/(notion|linear|slack)$/);
+  const externalDetailMatch = routeHash.match(/^#\/integrations\/(notion|linear|slack|gitlab|jira)$/);
   const externalDetailService = externalDetailMatch?.[1] as ExternalIntegrationName | undefined;
   const detailOpen = githubDetailOpen || !!externalDetailService || !!skillDetailMatch || !!specialAgentDetailMatch;
   const detailBack = githubDetailOpen
@@ -867,7 +915,7 @@ export default function IntegrationsPage({
       : { label: "Special Agents", href: "#/integrations/agents" };
 
   useEffect(() => {
-    if (/^#\/integrations\/(notion|linear|slack)$/.test(routeHash) || routeHash === "#/integrations/github") setActiveTab("integrations");
+    if (/^#\/integrations\/(notion|linear|slack|gitlab|jira)$/.test(routeHash) || routeHash === "#/integrations/github") setActiveTab("integrations");
     else if (routeHash === "#/integrations/agents" || routeHash.startsWith("#/integrations/agents/")) setActiveTab("agents");
     else if (routeHash === "#/integrations/skills" || routeHash.startsWith("#/integrations/skills/")) setActiveTab("skills");
     else if (routeHash === "#/integrations") setActiveTab("integrations");
@@ -903,14 +951,16 @@ export default function IntegrationsPage({
 
   const load = async () => {
     try {
-      const [next, notionStatus, linearStatus, slackStatus] = await Promise.all([
+      const [next, notionStatus, linearStatus, slackStatus, gitlabStatus, jiraStatus] = await Promise.all([
         api.githubStatus(),
         api.externalIntegrationStatus("notion"),
         api.externalIntegrationStatus("linear"),
         api.externalIntegrationStatus("slack"),
+        api.externalIntegrationStatus("gitlab"),
+        api.externalIntegrationStatus("jira"),
       ]);
       setStatus(next);
-      setExternalStatuses({ notion: notionStatus, linear: linearStatus, slack: slackStatus });
+      setExternalStatuses({ notion: notionStatus, linear: linearStatus, slack: slackStatus, gitlab: gitlabStatus, jira: jiraStatus });
       if (next.connected) {
         const result = await api.githubRepositories();
         setRepos(result.repositories);
@@ -1154,7 +1204,9 @@ export default function IntegrationsPage({
   const notionIntegrationMatches = !integrationQuery || "notion knowledge pages search workspace".includes(integrationQuery);
   const linearIntegrationMatches = !integrationQuery || "linear development issue tracker search issues".includes(integrationQuery);
   const slackIntegrationMatches = !integrationQuery || "slack communication messages search workspace".includes(integrationQuery);
-  const anyIntegrationMatches = githubIntegrationMatches || notionIntegrationMatches || linearIntegrationMatches || slackIntegrationMatches;
+  const gitlabIntegrationMatches = !integrationQuery || "gitlab development issue tracker search projects".includes(integrationQuery);
+  const jiraIntegrationMatches = !integrationQuery || "jira atlassian development issue tracker project search".includes(integrationQuery);
+  const anyIntegrationMatches = githubIntegrationMatches || notionIntegrationMatches || linearIntegrationMatches || slackIntegrationMatches || gitlabIntegrationMatches || jiraIntegrationMatches;
   const connectWithToken = async () => {
     const token = accessToken.trim();
     if (!token || busy) return;
@@ -1378,6 +1430,28 @@ export default function IntegrationsPage({
                   ariaLabel="Open Linear integration details"
                 />
               )}
+              {gitlabIntegrationMatches && (
+                <DirectoryItemCard
+                  title="GitLab"
+                  description={EXTERNAL_INTEGRATIONS.gitlab.summary}
+                  icon={<ExternalIntegrationIcon service="gitlab" className="size-10" />}
+                  iconClassName="bg-transparent"
+                  variant="ghost"
+                  onOpen={() => onNavigate("#/integrations/gitlab")}
+                  ariaLabel="Open GitLab integration details"
+                />
+              )}
+              {jiraIntegrationMatches && (
+                <DirectoryItemCard
+                  title="Jira"
+                  description={EXTERNAL_INTEGRATIONS.jira.summary}
+                  icon={<ExternalIntegrationIcon service="jira" className="size-10" />}
+                  iconClassName="bg-transparent"
+                  variant="ghost"
+                  onOpen={() => onNavigate("#/integrations/jira")}
+                  ariaLabel="Open Jira integration details"
+                />
+              )}
             </div>
           </section>
 
@@ -1414,7 +1488,7 @@ export default function IntegrationsPage({
               <EmptyHeader>
                 <EmptyMedia variant="icon"><Search /></EmptyMedia>
                 <EmptyTitle>No integrations match that search</EmptyTitle>
-                <EmptyDescription>Try GitHub, Notion, Linear, Slack, or a repository name.</EmptyDescription>
+                <EmptyDescription>Try GitHub, GitLab, Jira, Notion, Linear, Slack, or a repository name.</EmptyDescription>
               </EmptyHeader>
             </Empty>
           )}

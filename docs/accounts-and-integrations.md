@@ -22,6 +22,15 @@ Loom uses GitHub's official hosted MCP server for Agent tools. It discovers that
 
 Connect Linear with an API key from **Settings → Integrations → Linear**. Loom uses that credential for its issue search view and to connect to Linear's official hosted MCP server for Agent tools. The key inherits the access granted to its Linear account. Loom discovers the provider's available tools for each Agent turn; any remote change or information-sending tool requires per-action approval. Disconnecting removes the locally saved key.
 
+## GitLab and Jira
+
+Loom also supports read-only issue search for GitLab and Jira Cloud. Both credentials stay in Loom's local config and are not returned to Agents.
+
+- **GitLab:** Connect a GitLab personal access token with `read_api` and `read_user` scopes. Loom uses `read_user` to verify the account and `read_api` to search issues visible to that account. It does not create, edit, or merge GitLab content.
+- **Jira Cloud:** Connect the Atlassian account email, a site ending in `.atlassian.net`, and an Atlassian API token. Loom verifies the account and searches visible issues with Jira's enhanced JQL search endpoint. It does not create or edit issues.
+
+Agents can use the corresponding read-only `loom_search_gitlab_issues` and `loom_search_jira_issues` tools when the integration is connected. Results open in the source service.
+
 ## Notion and Slack
 
 Loom currently uses each service's official API for these token-based, read-only search integrations. It does not present a fake browser sign-in flow. A real redirect-and-return OAuth connection for these services is not implemented yet; until that exists, connect with their traditional credentials.
@@ -33,11 +42,11 @@ These two search integrations are exposed to Agents as Loom's read-only MCP tool
 
 ## Browser authorization
 
-The existing browser sign-in in **Providers** is for the configured hosted inference endpoint only. It is not an account-linking flow for GitHub, Notion, Linear, or Slack. Other compatible inference endpoints use API keys.
+The existing browser sign-in in **Providers** is for the configured hosted inference endpoint only. It is not an account-linking flow for GitHub, GitLab, Jira, Notion, Linear, or Slack. Other compatible inference endpoints use API keys.
 
 ## Built-in capabilities
 
-The **Integrations** tab lists GitHub, Notion, Linear, and Slack. Loom's built-in capabilities, including Browser Control, Internet access, Local Access, and MCP tool use, are listed separately under **Skills** and can be enabled for each Agent. Loom's built-in Agent runtime connects directly to GitHub and Linear provider MCP tools when credentials are saved. The current Notion and Slack Agent tools use Loom's read-only API adapters. Loom does not provide a general-purpose editor for arbitrary remote MCP servers.
+The **Integrations** tab lists GitHub, GitLab, Jira, Notion, Linear, and Slack. Loom's built-in capabilities, including Browser Control, Internet access, Local Access, and MCP tool use, are listed separately under **Skills** and can be enabled for each Agent. Loom's built-in Agent runtime connects directly to GitHub and Linear provider MCP tools when credentials are saved. Notion, Slack, GitLab, and Jira use Loom's read-only API adapters. Loom does not provide a general-purpose editor for arbitrary remote MCP servers.
 
 ## Cloud saving
 

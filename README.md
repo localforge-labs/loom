@@ -21,7 +21,7 @@ Source repository: [`localforge-labs/loom`](https://github.com/localforge-labs/l
 
 ## Install Loom on Linux
 
-Download [Loom 0.2.63 (build 68)](https://github.com/localforge-labs/loom/releases/download/v0.2.63/loom-v0.2.63-build68-x86_64-linux.tar.gz), extract the `x86_64` archive, then run the included installer from that folder:
+Download [Loom 0.2.64 (build 69)](https://github.com/localforge-labs/loom/releases/download/v0.2.64/loom-v0.2.64-build69-x86_64-linux.tar.gz), extract the `x86_64` archive, then run the included installer from that folder:
 
 ```bash
 ./install.sh

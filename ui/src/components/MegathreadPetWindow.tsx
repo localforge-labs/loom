@@ -11,6 +11,24 @@ import { useScreenSession } from "../hooks/useScreenSession";
 
 const MEGATHREAD_AGENT_ID = "loom-megathread";
 const STOP_VOICE_PHRASE = /\bstop[\s,]+mega[\s,]*thread\b/i;
+const VOICE_CONSENT_STORAGE_KEY = "loom.megathread.microphone-consent.v1";
+
+function hasSavedVoiceConsent() {
+  try {
+    return localStorage.getItem(VOICE_CONSENT_STORAGE_KEY) === "accepted";
+  } catch {
+    return false;
+  }
+}
+
+function saveVoiceConsent() {
+  try {
+    localStorage.setItem(VOICE_CONSENT_STORAGE_KEY, "accepted");
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 type VoiceEngine = {
   host: SttWorkerHost;
@@ -146,6 +164,7 @@ export default function MegathreadPetWindow() {
   const busyRef = useRef(false);
   const [voiceMode, setVoiceMode] = useState(false);
   const [voiceConsentOpen, setVoiceConsentOpen] = useState(false);
+  const [voiceConsentAccepted, setVoiceConsentAccepted] = useState(hasSavedVoiceConsent);
   const voiceModeRef = useRef(false);
   const voiceGenerationRef = useRef(0);
   const voiceEngineRef = useRef<VoiceEngine | null>(null);
@@ -299,7 +318,7 @@ export default function MegathreadPetWindow() {
         : monitor
           ? { x: monitor.position.x, y: monitor.position.y, width: monitor.size.width, height: monitor.size.height }
           : null;
-      const logicalWidth = Math.max(520, Math.min(880, bounds ? bounds.width / scale - 28 : 880));
+      const logicalWidth = Math.max(520, Math.min(720, bounds ? bounds.width / scale - 28 : 720));
       const responseLines = Math.min(7, Math.max(1, Math.ceil(responseText.length / Math.max(48, Math.floor(logicalWidth * 0.15)))));
       const responseHeight = responsePanelVisible ? 24 + responseLines * 19 : 0;
       const logicalHeight = (voiceConsentOpen ? 218 : 108) + (approval ? 270 : 0) + (composerOpen ? 61 : 0) + (responsePanelVisible ? responseHeight + 7 : 0);
@@ -566,7 +585,8 @@ export default function MegathreadPetWindow() {
 
   const toggleVoiceInput = () => {
     if (!voiceModeRef.current) {
-      setVoiceConsentOpen(true);
+      if (voiceConsentAccepted) void startVoiceMode();
+      else setVoiceConsentOpen(true);
       return;
     }
     setVoiceConsentOpen(false);
@@ -708,28 +728,40 @@ export default function MegathreadPetWindow() {
             <div className="megathread-pet-consent-icon"><AudioLines aria-hidden="true" /></div>
             <div className="megathread-pet-consent-copy">
               <h2 id="megathread-voice-consent-title">Use your microphone?</h2>
-              <p id="megathread-voice-consent-copy">Speech is transcribed on this device. Audio stays here; only recognized text is used in chat.</p>
+              <p id="megathread-voice-consent-copy">Speech is transcribed on this device. Audio stays here; only recognized text is used in chat. Loom remembers your choice on this device.</p>
             </div>
             <div className="megathread-pet-consent-actions">
               <button type="button" className="megathread-pet-consent-cancel" onClick={() => setVoiceConsentOpen(false)}>Decline</button>
-              <button ref={consentAllowRef} type="button" className="megathread-pet-consent-allow" onClick={() => { setVoiceConsentOpen(false); void startVoiceMode(); }}>Allow</button>
+              <button ref={consentAllowRef} type="button" className="megathread-pet-consent-allow" onClick={() => { saveVoiceConsent(); setVoiceConsentAccepted(true); setVoiceConsentOpen(false); void startVoiceMode(); }}>Allow</button>
             </div>
           </section>
         </div>
       )}
 
       <section className={`megathread-island${busy || screenSession.busy ? " megathread-island--busy" : ""}${voiceMode ? " megathread-island--listening" : ""}`} aria-label="Loom Assistant controls">
-        <button type="button" className="megathread-island-avatar" onPointerDown={startPetDrag} aria-label="Drag Loom Assistant window" title="Drag to move">
-          <AgentAvatar name="Loom Assistant" color={appearance.color} avatarStyle={appearance.avatar_style} size={42} />
-        </button>
-
-        <div className="megathread-island-center">
+        <div className="megathread-island-leading">
+          <button type="button" className="megathread-island-avatar" onPointerDown={startPetDrag} aria-label="Drag Loom Assistant window" title="Drag to move">
+            <AgentAvatar name="Loom Assistant" color={appearance.color} avatarStyle={appearance.avatar_style} size={42} />
+          </button>
           {(busy || screenSession.busy) && (
             <span className="megathread-island-status" role="status" aria-live="polite">
-              <LoaderCircle className="megathread-pet-working-spinner" aria-hidden="true" />
+              <span className="megathread-island-activity" aria-hidden="true">
+                {Array.from({ length: 8 }, (_, index) => (
+                  <i
+                    key={index}
+                    style={{
+                      opacity: 1 - index * 0.1,
+                      transform: `rotate(${index * 45}deg) translateY(-5px)`,
+                    }}
+                  />
+                ))}
+              </span>
               <span className="sr-only">{screenSession.busy ? "Starting screen session" : approval ? "Waiting for approval" : "Loom Assistant is working"}</span>
             </span>
           )}
+        </div>
+
+        <div className="megathread-island-center">
           {voiceMode && voiceProgress !== null && voiceProgress < 100 && (
             <progress className="megathread-island-progress" max={100} value={voiceProgress} aria-label="Speech model download progress" />
           )}
@@ -742,6 +774,8 @@ export default function MegathreadPetWindow() {
             <span className={`megathread-island-transcript${pendingVoiceText ? " megathread-island-transcript--heard" : ""}`} title={pendingVoiceText || undefined}>
               {voiceMode
                 ? pendingVoiceText || "Ready when you are ready"
+                : screenSession.session?.state === "starting" && screenSession.session.desktop_control_enabled
+                  ? "Starting desktop control…"
                 : busy
                   ? ""
                   : "Ready when you are ready"}

@@ -318,7 +318,9 @@ fn desktop_portal_lifecycle() {
             reply,
         };
         let cursor_position = Mutex::new(None);
-        let mut expected_pointer = (640, 360);
+        // Portal input is usable even when the compositor provides no cursor
+        // metadata, so tracking starts without an observed pointer position.
+        let mut expected_pointer = None;
         input
             .execute(&request, &status, &cursor_position, &mut expected_pointer)
             .unwrap();

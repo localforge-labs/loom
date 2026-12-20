@@ -305,12 +305,14 @@ export type CloudInfo = {
 };
 
 export type IntegrationStatus = { connected: boolean; login: string | null };
-export type ExternalIntegrationName = "notion" | "linear" | "slack";
+export type ExternalIntegrationName = "notion" | "linear" | "slack" | "gitlab" | "jira";
 export type ExternalIntegrationStatus = { connected: boolean; account: string | null };
 export type ExternalIntegrationSearch = {
   results?: Array<{ id?: string; title?: string; url?: string; last_edited_time?: string }>;
   issues?: Array<{ identifier?: string; title?: string; description?: string; url?: string; priority?: number; state?: { name?: string }; assignee?: { name?: string }; team?: { name?: string } }>;
+  gitlab_issues?: Array<{ id?: number; title?: string; web_url?: string; state?: string; references?: { full?: string }; author?: { name?: string } }>;
   messages?: Array<{ text?: string; permalink?: string; user_name?: string; channel?: { name?: string }; ts?: string }>;
+  jira_issues?: Array<{ key?: string; summary?: string; description?: string; url?: string; status?: string; assignee?: string; project?: string; updated?: string }>;
 };
 export type GitHubOAuthStatus = { configured: boolean; client_id: string };
 export type GitHubDevice = { device_code: string; user_code: string; verification_uri: string; expires_in: number; interval?: number };
@@ -446,10 +448,10 @@ export const api = {
     jsonFetch<{ repositories: GitHubRepo[] }>("/api/integrations/github/repos"),
   externalIntegrationStatus: (service: ExternalIntegrationName) =>
     jsonFetch<ExternalIntegrationStatus>(`/api/integrations/${service}`),
-  connectExternalIntegration: (service: ExternalIntegrationName, token: string) =>
+  connectExternalIntegration: (service: ExternalIntegrationName, token: string, details?: { email?: string; site?: string }) =>
     jsonFetch<ExternalIntegrationStatus>(`/api/integrations/${service}`, {
       method: "POST",
-      body: JSON.stringify({ token }),
+      body: JSON.stringify({ token, ...details }),
     }),
   disconnectExternalIntegration: (service: ExternalIntegrationName) =>
     jsonFetch<{ connected: boolean }>(`/api/integrations/${service}`, { method: "DELETE" }),
