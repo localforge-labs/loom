@@ -15,8 +15,9 @@ concurrency:
 jobs:
   build-and-check:
     name: Build app and web interface
-    # Build AppImages on the oldest supported Tauri 2 baseline to keep glibc compatibility broad.
-    runs-on: ubuntu-22.04
+    # PipeWire 1.x headers are needed by Loom's locked Rust bindings; Jammy's PipeWire 0.3.48 is too old.
+    # Ubuntu 24.04 is therefore the oldest supported AppImage build environment for this dependency set.
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Set Git default branch

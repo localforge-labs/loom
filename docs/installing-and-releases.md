@@ -54,4 +54,4 @@ The packaged archive binary uses the system WebKitGTK 4.1 runtime on Linux. User
 
 Keep the user-level tarball and its install/uninstall scripts as the standard Linux option. Releases also include an AppImage for users who prefer a single executable download.
 
-The AppImage workflow builds on Ubuntu 22.04, a Tauri-recommended baseline that provides WebKitGTK 4.1. Tauri notes that the host glibc version can still limit compatibility with older distributions, so the AppImage is an additional option rather than a guarantee for every Linux distribution. See the [Tauri AppImage build notes](https://v2.tauri.app/distribute/appimage/).
+The AppImage workflow builds on Ubuntu 24.04 because Loom's PipeWire bindings need newer development headers than Ubuntu 22.04 supplies. Tauri notes that the host glibc version can still limit compatibility with older distributions, so the AppImage is an additional option rather than a guarantee for every Linux distribution. See the [Tauri AppImage build notes](https://v2.tauri.app/distribute/appimage/).
