@@ -42,6 +42,12 @@ A release user extracts the archive, enters its directory, then runs:
 ./install.sh
 ```
 
+## Check for and install updates
+
+The desktop app checks the latest stable GitHub release when Loom starts. If a newer Linux archive is available for the current CPU architecture, Loom downloads it in the background and verifies its published SHA-256 digest and embedded release version before using it. On the default `~/.local/bin/loom` install, Loom atomically replaces the executable after verification. The running process keeps working; close and reopen Loom later, or choose **Restart Loom now** in Settings → Overview to start the new version immediately.
+
+Use **Check for updates** in Settings → Overview to run the check manually. Source builds and installs made with a custom `LOOM_PREFIX` are not replaced automatically; Loom shows the release link so those installs can be updated with the release archive and installer. Update downloads are stored in Loom's data directory until verification and installation finish.
+
 The packaged binary uses the system WebKitGTK 4.1 runtime on Linux. Users need the matching runtime package from their distribution; build prerequisites are listed in [Getting started](getting-started.md). The package script creates an archive but does not publish it by itself. To publish a release, bump Loom's version and build number, then push a tag named `v<version>` such as `v0.2.42`. The GitHub Actions workflow runs the UI build, Rust checks and tests, release build, and package step before publishing the archive as a GitHub release. The initial release uses tag `v0.2.42` and provides the x86_64 Linux archive.
 
 ## Linux release recommendation

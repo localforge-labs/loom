@@ -38,6 +38,22 @@ pub(crate) fn is_allowed_external_url(url: &str) -> bool {
             && parsed.path() == "/api/accounts/authorize")
         || (parsed.host_str() == Some("accounts.google.com")
             && matches!(parsed.path(), "/o/oauth2/v2/auth" | "/o/oauth2/auth"))
+        // These are the authorization endpoints currently advertised by the
+        // hosted MCP servers in integration_oauth. Pin both host and path so
+        // provider metadata cannot make the desktop open an arbitrary URL.
+        || matches!(
+            (parsed.host_str(), parsed.path()),
+            (Some("gitlab.com"), "/oauth/authorize")
+                | (Some("mcp.linear.app"), "/authorize")
+                | (Some("mcp.notion.com"), "/authorize")
+                | (Some("auth.atlassian.com"), "/authorize")
+                | (Some("todoist.com"), "/oauth/authorize")
+                | (Some("app.asana.com"), "/-/oauth_authorize")
+                | (Some("slack.com"), "/oauth/v2_user/authorize")
+                | (Some("github.com"), "/login/device")
+                | (Some("mcp.cloudflare.com"), "/authorize")
+                | (Some("vercel.com"), "/oauth/authorize")
+        )
     {
         return true;
     }
@@ -251,6 +267,10 @@ pub(crate) async fn focus_existing_main_window(runtime: DesktopRuntime) -> Resul
     result_rx
         .await
         .map_err(|_| "Could not bring Loom's window forward.".to_string())?
+}
+
+pub(crate) fn restart(runtime: DesktopRuntime) {
+    runtime.app.restart();
 }
 
 /// Sign-in handoffs keep the established system-browser path even when the

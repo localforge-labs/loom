@@ -20,33 +20,60 @@ Loom uses GitHub's official hosted MCP server for Agent tools. It discovers that
 
 ## Linear
 
-Connect Linear with an API key from **Settings → Integrations → Linear**. Loom uses that credential for its issue search view and to connect to Linear's official hosted MCP server for Agent tools. The key inherits the access granted to its Linear account. Loom discovers the provider's available tools for each Agent turn; any remote change or information-sending tool requires per-action approval. Disconnecting removes the locally saved key.
+Use **Link Linear account** from **Settings → Integrations → Linear** to authorize Loom through Linear's hosted MCP service. Loom stores the OAuth access and refresh credentials locally and discovers Linear's tools for each Agent turn. Any remote change or information-sending tool requires per-action approval. An API key remains available as a fallback; that path also powers the Integrations search view.
 
 ## GitLab and Jira
 
-Loom also supports read-only issue search for GitLab and Jira Cloud. Both credentials stay in Loom's local config and are not returned to Agents.
+Both services can be linked with OAuth through their hosted MCP servers, or connected with API tokens. OAuth uses the service's own MCP tools; token connections use Loom's search and approved action routes. Credentials stay in Loom's owner-only local config and are not returned to Agents.
 
-- **GitLab:** Connect a GitLab personal access token with `read_api` and `read_user` scopes. Loom uses `read_user` to verify the account and `read_api` to search issues visible to that account. It does not create, edit, or merge GitLab content.
-- **Jira Cloud:** Connect the Atlassian account email, a site ending in `.atlassian.net`, and an Atlassian API token. Loom verifies the account and searches visible issues with Jira's enhanced JQL search endpoint. It does not create or edit issues.
+- **GitLab:** OAuth uses GitLab's hosted MCP connection. The personal access token fallback needs `api` and `read_user` scopes; Loom limits token-based actions to creating, editing, closing, reopening, and deleting issues.
+- **Jira Cloud:** OAuth uses Atlassian's hosted MCP connection. The API token fallback needs the Atlassian account email, a site ending in `.atlassian.net`, and an Atlassian API token. Both paths are limited by the connected account's project permissions.
 
-Agents can use the corresponding read-only `loom_search_gitlab_issues` and `loom_search_jira_issues` tools when the integration is connected. Results open in the source service.
+Agents use `loom_search_gitlab_issues` and `loom_search_jira_issues` for search and `loom_integration_action` for the listed changes. Loom asks for approval before every write, even with Full Access enabled. Results and issues open in the source service.
+
+## Asana and Todoist
+
+Both services support account linking through their hosted MCP services, with API tokens still available as a fallback. Todoist can link directly. Asana requires a client ID and secret from an Asana MCP app; Loom shows the exact redirect URL to register. Credentials remain in Loom's owner-only local config file and are not returned through MCP.
+
+- **Asana:** Create a personal access token, then enter the workspace GID shown in its URL. Loom verifies that the workspace belongs to the token's account, searches up to 20 matching tasks, and supports creating, editing, completing, reopening, and deleting tasks. Loom can only make changes the connected Asana account is allowed to make. Asana's task-search endpoint may require a premium workspace. See [Asana personal access tokens](https://developers.asana.com/docs/personal-access-token) and [workspace task search](https://developers.asana.com/reference/searchtasksforworkspace).
+- **Todoist:** Link the account to use Todoist's hosted MCP tools, or connect an API token. Token search uses filters such as `today`, `overdue`, or `priority 1`, and returns up to 50 matching tasks. See the [Todoist API v1 guide](https://developer.todoist.com/api/v1/).
+
+Agents use `loom_search_asana_tasks` and `loom_search_todoist_tasks` for search and `loom_integration_action` for the listed task changes. Loom asks for approval before every write, even with Full Access enabled.
 
 ## Notion and Slack
 
-Loom currently uses each service's official API for these token-based, read-only search integrations. It does not present a fake browser sign-in flow. A real redirect-and-return OAuth connection for these services is not implemented yet; until that exists, connect with their traditional credentials.
+Notion supports OAuth through its hosted MCP service and an internal integration token fallback. Slack supports account linking through its hosted MCP service when you provide the client ID and secret for a registered Slack app. Loom shows the callback URL to add to the app; a Slack app must also enable the MCP server and the scopes for the tools you want to use. An app-issued token remains available as a fallback.
 
-- **Notion:** Create an internal integration with read-content access, then share the pages or parent pages Loom should search with it. Loom searches page titles and returns matching page titles, links, and last-edited dates. See [Notion's search API](https://developers.notion.com/reference/post-search).
-- **Slack:** Connect a Slack user token with the `search:read` scope. Loom searches messages visible to that user and returns message text, channel, author, and permalink. See [Slack's `search.messages` method](https://docs.slack.dev/reference/methods/search.messages/).
+- **Notion:** Link your account to use Notion's hosted MCP tools. Alternatively, create an internal integration with read and update content capabilities, then share the pages or parent pages Loom should access. See [Notion's MCP guide](https://developers.notion.com/guides/mcp/get-started-with-mcp) and [API quickstart](https://developers.notion.com/guides/notion-api/quick-start).
+- **Slack:** Connect a token with `search:read` and `chat:write`. Loom searches messages available to the account and supports posting, editing, and deleting messages. Channel membership, message ownership, and workspace policy still apply. See [Slack's `search.messages` method](https://docs.slack.dev/reference/methods/search.messages/) and [chat methods](https://api.slack.com/methods/chat.postMessage).
 
-These two search integrations are exposed to Agents as Loom's read-only MCP tools. Their API search tools do not create, edit, or delete content. `loom_get_integrations` reports connection booleans without account identifiers or credentials.
+Agents use each connected hosted MCP server's discovered tools for OAuth links. API-token connections use Loom's search and `loom_integration_action` tools. Loom asks for approval before every write, even with Full Access enabled. `loom_get_integrations` reports connection booleans without account identifiers or credentials.
 
-## Browser authorization
+## Render, Cloudflare, and Vercel
 
-The existing browser sign-in in **Providers** is for the configured hosted inference endpoint only. It is not an account-linking flow for GitHub, GitLab, Jira, Notion, Linear, or Slack. Other compatible inference endpoints use API keys.
+These integrations use the services' official hosted MCP servers, so Loom discovers each service's tools at the start of an Agent turn rather than maintaining a separate Loom tool for every operation. OAuth-linked accounts are available to all configured Agents; Loom asks before any remote change or information-sending action.
+
+- **Render:** Enter a Render API key. The key's workspace and permission grants limit access. Render's MCP can manage supported services, deploys, logs, metrics, and databases. See [Render's MCP guide](https://render.com/docs/mcp-server) and [API key guide](https://render.com/docs/api-keys).
+- **Cloudflare:** Link through Cloudflare OAuth, or use an API token with only the permissions needed. See [Cloudflare's MCP server guide](https://developers.cloudflare.com/agents/model-context-protocol/cloudflare/servers-for-cloudflare/).
+- **Vercel:** Link with OAuth. Vercel requires a public HTTPS Client ID Metadata Document URL hosted by you, with Loom's displayed loopback callback URL listed in the document. Loom stores the metadata URL, not a client secret. See [Vercel's MCP guide](https://vercel.com/docs/agent-resources/vercel-mcp).
+
+Render and Cloudflare API tokens connect to the same official MCP servers and are stored in Loom's owner-only local config. Render currently has one API-key connection; Cloudflare supports multiple OAuth-linked accounts, each of which appears as its own provider-tool set to Agents. Vercel currently uses OAuth only.
+
+## OAuth coverage
+
+Loom offers hosted MCP account linking for Linear, Notion, GitLab, Jira Cloud, Asana, Slack, Todoist, Cloudflare, and Vercel. Linear, Notion, GitLab, Jira, Todoist, and Cloudflare use their service's OAuth client registration flow. Asana and Slack require an app you register with the service and its client ID and secret in Loom's **OAuth app setup**. Vercel uses a public HTTPS Client ID Metadata Document URL. Loom displays the callback URL when needed and handles sign-in, token storage, and refresh. GitHub uses its separate device flow when the build has a GitHub OAuth client configured. Render is connected with a Render API key; its published OAuth setup currently names provider-specific registered clients, so Loom does not claim or impersonate one. Render and Cloudflare also allow API-token connections; other listed OAuth services may have their own token fallback where shown in Loom. Provider permissions are controlled by the linked account, API token grants, and app scopes.
+
+GitLab may display **Unverified Dynamic Application Loom** on its consent screen. This is GitLab's label for MCP clients that register automatically; it is not a warning that Loom failed verification. A pre-registered OAuth application can display the name configured for that application instead. See [GitLab's MCP OAuth guidance](https://docs.gitlab.com/user/model_context_protocol/mcp_server/) and [GitLab 19.3 release notes](https://docs.gitlab.com/releases/19/gitlab-19-3-released/).
+
+## Connected account details
+
+Integration detail pages show provider-returned name, email, profile photo, and account ID when the service supplies them. Linear's authenticated user details are read through Linear's own hosted MCP `get_user` tool; Loom does not send the MCP-scoped token to Linear's separate GraphQL API. Other hosted MCP services may not expose profile details, so Loom labels those rows as numbered connections without showing a misleading profile warning. Available profile details stay in Loom's local config.
+
+Each hosted MCP integration supports multiple OAuth-linked accounts. Use **Connect another account** from that integration's detail page; each account can be disconnected on its own. Linear documents that reconnecting does not switch workspaces inside an existing auth session, so switch to the other workspace in Linear before starting the second link. Loom asks Linear to show consent again, checks the returned workspace/user identity against existing links, and removes the temporary attempt if it is a duplicate or its identity cannot be verified. Existing links are kept. Linear profiles can show the returned user and workspace details; Loom uses a numbered connection label when identity fields are unavailable. API-token connections remain a single account per integration. Loom keeps each OAuth account's credentials separate and exposes its account-specific MCP tools to every configured Agent, even if general MCP is disabled. Tool descriptions identify the linked account so Agents can choose the right one. Remote writes and messages still go through Loom's approval flow, even when an Agent has Full Access.
 
 ## Built-in capabilities
 
-The **Integrations** tab lists GitHub, GitLab, Jira, Notion, Linear, and Slack. Loom's built-in capabilities, including Browser Control, Internet access, Local Access, and MCP tool use, are listed separately under **Skills** and can be enabled for each Agent. Loom's built-in Agent runtime connects directly to GitHub and Linear provider MCP tools when credentials are saved. Notion, Slack, GitLab, and Jira use Loom's read-only API adapters. Loom does not provide a general-purpose editor for arbitrary remote MCP servers.
+The **Integrations** tab lists GitHub, GitLab, Jira, Asana, Todoist, Notion, Linear, Slack, Render, Cloudflare, and Vercel. Loom's built-in capabilities, including Browser Control, Internet access, Local Access, and MCP tool use, are listed separately under **Skills** and can be enabled for each Agent. In-app Agents use each service's hosted MCP tools for linked accounts, and the existing GitHub MCP connection. Token-linked integrations that use service-hosted MCP are called directly; integrations with Loom API adapters use an allowlisted action tool. Loom asks for approval before every remote write or message send. Loom does not provide a general-purpose editor for arbitrary remote MCP servers.
 
 ## Cloud saving
 

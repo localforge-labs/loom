@@ -24,6 +24,11 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::Mutex as AsyncMutex;
+use tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    process::Command,
+    time::timeout,
+};
 
 pub const PROVIDER_ID: &str = "loom-chatgpt-plan";
 pub const PROVIDER_NAME: &str = "ChatGPT plan";
@@ -520,6 +525,401 @@ pub fn account_status() -> Value {
 
 pub fn is_connected() -> bool {
     load_credentials().ok().flatten().is_some()
+}
+
+/// Read ChatGPT plan limits through Codex App Server's supported account RPC.
+/// Loom's direct ChatGPT sign-in remains available for chat inference, while
+/// the local Codex runtime owns the separate account session used for limits.
+pub async fn usage() -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let (payload, account) = codex_app_server_rate_limits()
+        .await
+        .map_err(|message| error(StatusCode::SERVICE_UNAVAILABLE, &message))?;
+    if account
+        .get("type")
+        .and_then(Value::as_str)
+        .is_none_or(|account_type| account_type != "chatgpt")
+    {
+        return Err(error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "The local Codex runtime is not signed in with a ChatGPT account. Sign in to Codex with the same account you use for Loom, then refresh Usage.",
+        ));
+    }
+    if payload.get("rateLimits").is_none_or(Value::is_null)
+        && payload
+            .get("rateLimitsByLimitId")
+            .and_then(Value::as_object)
+            .is_none_or(|limits| limits.is_empty())
+    {
+        return Err(error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "The local Codex runtime is signed in, but the account did not return ChatGPT plan limits. Confirm the ChatGPT plan supports Codex usage, then refresh Usage.",
+        ));
+    }
+    Ok(Json(normalize_codex_rate_limits(
+        &payload,
+        account.get("planType"),
+    )))
+}
+
+async fn codex_app_server_rate_limits() -> Result<(Value, Value), String> {
+    let command = codex_app_server_command();
+    let mut child = Command::new(command)
+        .arg("app-server")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|source| {
+            if source.kind() == std::io::ErrorKind::NotFound {
+                "Loom could not find a Codex App Server runtime. It checks `codex` on PATH and the OpenBot-managed runtime on Linux. If neither is available, install Codex CLI, sign in with the same ChatGPT account, then refresh Usage. Loom's Providers & Agents sign-in remains separate and can still be used for chat.".to_string()
+            } else {
+                "Loom could not start Codex App Server. Check that the local Codex runtime is available to Loom, then refresh Usage.".to_string()
+            }
+        })?;
+    let Some(mut stdin) = child.stdin.take() else {
+        let _ = child.kill().await;
+        return Err("Codex App Server did not open its input stream. Check the local Codex runtime, then refresh Usage.".into());
+    };
+    let Some(stdout) = child.stdout.take() else {
+        let _ = child.kill().await;
+        return Err("Codex App Server did not open its response stream. Check the local Codex runtime, then refresh Usage.".into());
+    };
+    let mut reader = BufReader::new(stdout);
+
+    if let Err(message) = send_app_server_message(
+        &mut stdin,
+        &json!({
+            "method": "initialize",
+            "id": 0,
+            "params": {
+                "clientInfo": {
+                    "name": "loom",
+                    "title": "Loom",
+                    "version": env!("CARGO_PKG_VERSION"),
+                }
+            }
+        }),
+    )
+    .await
+    {
+        let _ = child.kill().await;
+        return Err(message);
+    }
+    let initialize = match timeout(
+        Duration::from_secs(15),
+        read_app_server_response(&mut reader, 0),
+    )
+    .await
+    {
+        Ok(Ok(result)) => result,
+        Ok(Err(message)) => {
+            let _ = child.kill().await;
+            return Err(message);
+        }
+        Err(_) => {
+            let _ = child.kill().await;
+            return Err(
+                "Codex App Server did not finish starting. Update the local Codex runtime and try again."
+                    .into(),
+            );
+        }
+    };
+    let _ = initialize;
+
+    if let Err(message) = send_app_server_message(
+        &mut stdin,
+        &json!({ "method": "initialized", "params": {} }),
+    )
+    .await
+    {
+        let _ = child.kill().await;
+        return Err(message);
+    }
+    if let Err(message) = send_app_server_message(
+        &mut stdin,
+        &json!({ "method": "account/read", "id": 1, "params": { "refreshToken": true } }),
+    )
+    .await
+    {
+        let _ = child.kill().await;
+        return Err(message);
+    }
+    let account_result = match timeout(
+        Duration::from_secs(20),
+        read_app_server_response(&mut reader, 1),
+    )
+    .await
+    {
+        Ok(Ok(result)) => result,
+        Ok(Err(message)) => {
+            let _ = child.kill().await;
+            return Err(message);
+        }
+        Err(_) => {
+            let _ = child.kill().await;
+            return Err("Codex could not check its ChatGPT sign-in. Sign in to Codex with the same ChatGPT account, then refresh Usage.".into());
+        }
+    };
+    let account = account_result
+        .get("account")
+        .filter(|account| account.is_object())
+        .cloned()
+        .unwrap_or(Value::Null);
+
+    if let Err(message) = send_app_server_message(
+        &mut stdin,
+        &json!({ "method": "account/rateLimits/read", "id": 2 }),
+    )
+    .await
+    {
+        let _ = child.kill().await;
+        return Err(message);
+    }
+    let response = match timeout(
+        Duration::from_secs(20),
+        read_app_server_response(&mut reader, 2),
+    )
+    .await
+    {
+        Ok(Ok(result)) => result,
+        Ok(Err(message)) => {
+            let _ = child.kill().await;
+            return Err(message);
+        }
+        Err(_) => {
+            let _ = child.kill().await;
+            return Err("Codex could not read ChatGPT plan limits. Sign in to Codex with the same ChatGPT account, then refresh Usage.".into());
+        }
+    };
+    let _ = child.kill().await;
+    Ok((response, account))
+}
+
+fn codex_app_server_command() -> std::ffi::OsString {
+    if let Some(command) = std::env::var_os("LOOM_CODEX_CLI").filter(|value| !value.is_empty()) {
+        return command;
+    }
+    if let Some(command) = codex_on_path() {
+        return command.into_os_string();
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(command) = openbot_managed_codex() {
+        return command.into_os_string();
+    }
+    "codex".into()
+}
+
+fn codex_on_path() -> Option<PathBuf> {
+    let executable = if cfg!(windows) { "codex.exe" } else { "codex" };
+    std::env::var_os("PATH")
+        .into_iter()
+        .flat_map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
+        .map(|directory| directory.join(executable))
+        .find(|candidate| candidate.is_file())
+}
+
+#[cfg(target_os = "linux")]
+fn openbot_managed_codex() -> Option<PathBuf> {
+    let config_home = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .map(|home| home.join(".config"))
+        })?;
+    let platform = match std::env::consts::ARCH {
+        "x86_64" => "linux-x64",
+        "aarch64" => "linux-arm64",
+        _ => return None,
+    };
+    let versions_dir = config_home
+        .join("OpenBot")
+        .join("provider-runtimes")
+        .join("codex")
+        .join(platform);
+    let mut candidates = fs::read_dir(versions_dir)
+        .ok()?
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let executable = entry.path().join("bin").join("codex");
+            if !executable.is_file() {
+                return None;
+            }
+            let package = fs::read_to_string(entry.path().join("codex-package.json")).ok();
+            let version = package
+                .as_deref()
+                .and_then(|contents| serde_json::from_str::<Value>(contents).ok())
+                .and_then(|metadata| {
+                    metadata
+                        .get("version")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                })
+                .unwrap_or_else(|| entry.file_name().to_string_lossy().into_owned());
+            Some((codex_version_key(&version), executable))
+        })
+        .collect::<Vec<_>>();
+    candidates.sort_by_key(|(version, _)| *version);
+    candidates.pop().map(|(_, executable)| executable)
+}
+
+#[cfg(target_os = "linux")]
+fn codex_version_key(version: &str) -> [u64; 3] {
+    let mut parts = version.split('.').take(3).map(|part| {
+        part.chars()
+            .take_while(char::is_ascii_digit)
+            .collect::<String>()
+            .parse::<u64>()
+            .unwrap_or_default()
+    });
+    [
+        parts.next().unwrap_or_default(),
+        parts.next().unwrap_or_default(),
+        parts.next().unwrap_or_default(),
+    ]
+}
+
+async fn send_app_server_message(
+    stdin: &mut tokio::process::ChildStdin,
+    message: &Value,
+) -> Result<(), String> {
+    let mut encoded = serde_json::to_vec(message)
+        .map_err(|_| "Loom could not prepare the Codex App Server request.".to_string())?;
+    encoded.push(b'\n');
+    stdin
+        .write_all(&encoded)
+        .await
+        .map_err(|_| "Loom could not send a request to Codex App Server.".to_string())?;
+    stdin
+        .flush()
+        .await
+        .map_err(|_| "Loom could not send a request to Codex App Server.".to_string())
+}
+
+async fn read_app_server_response(
+    reader: &mut BufReader<tokio::process::ChildStdout>,
+    expected_id: u64,
+) -> Result<Value, String> {
+    loop {
+        let mut line = String::new();
+        let bytes = reader
+            .read_line(&mut line)
+            .await
+            .map_err(|_| "Loom could not read Codex App Server's response.".to_string())?;
+        if bytes == 0 {
+            return Err("Codex App Server closed before returning plan usage. Sign in to Codex with the same ChatGPT account, then refresh Usage.".into());
+        }
+        let message: Value = serde_json::from_str(&line)
+            .map_err(|_| "Codex App Server returned an unreadable response.".to_string())?;
+        if message.get("id").and_then(Value::as_u64) != Some(expected_id) {
+            continue;
+        }
+        if message.get("error").is_some_and(|value| !value.is_null()) {
+            return Err("Codex could not read ChatGPT plan limits. Sign in to Codex with the same ChatGPT account, then refresh Usage.".into());
+        }
+        return message
+            .get("result")
+            .cloned()
+            .ok_or_else(|| "Codex App Server returned no plan-usage details.".into());
+    }
+}
+
+fn normalize_codex_rate_limits(payload: &Value, account_plan_type: Option<&Value>) -> Value {
+    let rate_limits_by_id = payload
+        .get("rateLimitsByLimitId")
+        .and_then(Value::as_object);
+    let snapshot = payload
+        .get("rateLimits")
+        .filter(|value| value.is_object())
+        .or_else(|| rate_limits_by_id.and_then(|limits| limits.get("codex")))
+        .or_else(|| rate_limits_by_id.and_then(|limits| limits.values().next()))
+        .unwrap_or(&Value::Null);
+    let reached = snapshot
+        .get("rateLimitReachedType")
+        .cloned()
+        .unwrap_or(Value::Null);
+    let additional = rate_limits_by_id
+        .map(|limits| {
+            limits
+                .iter()
+                .filter(|(id, _)| {
+                    Some(id.as_str()) != snapshot.get("limitId").and_then(Value::as_str)
+                })
+                .map(|(id, value)| {
+                    let label = value.get("limitName").cloned().unwrap_or(Value::Null);
+                    json!({
+                        "metered_feature": id,
+                        "limit_name": label,
+                        "rate_limit": normalize_rate_limit_snapshot(value),
+                    })
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let credits = snapshot.get("credits").map(|credits| {
+        json!({
+            "has_credits": credits.get("hasCredits"),
+            "unlimited": credits.get("unlimited"),
+            "balance": credits.get("balance"),
+        })
+    });
+    let spend_control = snapshot.get("individualLimit").map(|limit| {
+        json!({
+            "individual_limit": {
+                "used": limit.get("used"),
+                "limit": limit.get("limit"),
+                "remaining_percent": limit.get("remainingPercent"),
+                "unit": limit.get("unit"),
+                "reset_at": limit.get("resetsAt"),
+            }
+        })
+    });
+    let reset_credits = payload
+        .get("rateLimitResetCredits")
+        .map(|credits| json!({ "available_count": credits.get("availableCount") }));
+
+    json!({
+        "connected": true,
+        "plan_type": snapshot.get("planType").filter(|value| !value.is_null()).or(account_plan_type),
+        "rate_limit": normalize_rate_limit_snapshot(snapshot),
+        "credits": credits,
+        "spend_control": spend_control,
+        "additional_rate_limits": additional,
+        "rate_limit_reset_credits": reset_credits,
+        "rate_limit_reached_type": reached,
+        "ordinary_usage_allowed": payload.get("ordinaryUsageAllowed"),
+        "checked_at": unix_now(),
+    })
+}
+
+fn normalize_rate_limit_snapshot(snapshot: &Value) -> Value {
+    let reached = snapshot
+        .get("rateLimitReachedType")
+        .cloned()
+        .unwrap_or(Value::Null);
+    json!({
+        "limit_reached": !reached.is_null(),
+        "primary_window": normalize_rate_limit_window(snapshot.get("primary")),
+        "secondary_window": normalize_rate_limit_window(snapshot.get("secondary")),
+    })
+}
+
+fn normalize_rate_limit_window(window: Option<&Value>) -> Value {
+    let Some(window) = window.filter(|window| !window.is_null()) else {
+        return Value::Null;
+    };
+    let window_minutes = window.get("windowDurationMins").and_then(Value::as_i64);
+    let reset_at = window.get("resetsAt").and_then(Value::as_i64);
+    let reset_after_seconds = reset_at.map(|reset_at| (reset_at - unix_now() as i64).max(0));
+    json!({
+        "used_percent": window.get("usedPercent"),
+        "window_minutes": window_minutes,
+        "limit_window_seconds": window_minutes.map(|minutes| minutes.saturating_mul(60)),
+        "reset_at": reset_at,
+        "reset_after_seconds": reset_after_seconds,
+    })
 }
 
 pub async fn disconnect(

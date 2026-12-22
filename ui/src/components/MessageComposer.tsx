@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Mic, MicOff, MonitorUp, Paperclip, Plus, Send, Square } from "@/components/ui/icons";
 import { Agent } from "../api";
 import AgentAvatar from "./AgentAvatar";
@@ -51,12 +51,12 @@ const MessageComposer = memo(function MessageComposer({
   attachments,
   inputRef,
   busy,
+  enterToSend,
   seed,
   onSeedApplied,
   onAttach,
   onSend,
   onStop,
-  screenSessionControl,
   onShareScreen,
   screenShareDisabled,
   screenSharing,
@@ -68,12 +68,12 @@ const MessageComposer = memo(function MessageComposer({
   attachments: Attachment[];
   inputRef: RefObject<HTMLTextAreaElement | null>;
   busy: boolean;
+  enterToSend: boolean;
   seed: DraftSeed | null;
   onSeedApplied: (id: number) => void;
   onAttach: () => void;
   onSend: (text: string, selectedMentionAgentId: string | null, clearDraft: () => void) => void;
   onStop: () => void;
-  screenSessionControl?: ReactNode;
   onShareScreen: () => void;
   screenShareDisabled: boolean;
   screenSharing: boolean;
@@ -249,7 +249,6 @@ const MessageComposer = memo(function MessageComposer({
 
   return (
     <div>
-      {screenSessionControl && <div className="loom-screen-session-prompt mb-2 flex min-h-8 items-center px-2">{screenSessionControl}</div>}
       <InputGroup className={`loom-chat-composer ${emptyComposer ? "loom-chat-composer--empty" : ""} ${composerExpanded ? "loom-chat-composer--expanded rounded-2xl items-end" : "rounded-full items-center"}`}>
         <InputGroupAddon align="inline-start" className={`!ml-0 !mr-0 !p-0 w-[52px] shrink-0 justify-center ${composerExpanded ? "self-end" : "self-center"}`}>
           {attachmentMenu}
@@ -285,7 +284,7 @@ const MessageComposer = memo(function MessageComposer({
         )}
         <InputGroupTextarea
           ref={inputRef}
-          className="min-h-10 min-w-0 self-center !px-1 py-2.5 leading-6"
+          className="min-h-8 min-w-0 self-center !px-1 py-1.5 leading-5"
           value={draft}
           onFocus={() => setComposerFocused(true)}
           onBlur={() => setComposerFocused(false)}
@@ -304,6 +303,7 @@ const MessageComposer = memo(function MessageComposer({
             }
           }}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return;
             if (mentionQuery !== null && mentionChoices.length > 0) {
               if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                 event.preventDefault();
@@ -321,6 +321,12 @@ const MessageComposer = memo(function MessageComposer({
                 event.preventDefault();
                 setMentionQuery(null);
                 return;
+              }
+            }
+            if (event.key === "Enter" && !event.shiftKey && enterToSend) {
+              event.preventDefault();
+              if (!busy && (draft.trim() || attachments.length > 0)) {
+                onSend(draft, mentionAgentId, clearDraft);
               }
             }
           }}

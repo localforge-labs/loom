@@ -32,7 +32,11 @@ The MCP `loom_list_skills` tool returns the live catalog. `loom_get_skill` and `
 
 The UI uses local file-picker APIs to list directories and read selected files. The selected workspace path is metadata; the built-in agent does not automatically search it. Users choose the files to attach to each message.
 
-The file picker API can list a directory and read an individual text file for user-selected attachments. The backend rejects directories and binary-looking files, limits directory listings, and caps a read at 2 MB (the UI's usual attachment path uses a smaller per-file prompt limit). This user-operated attachment flow is separate from the opt-in Local Access skill. The MCP server does not expose these filesystem APIs.
+The chat attachment flow supports common raster images (PNG, JPEG, GIF, and WebP), UTF-8 and UTF-16 text files, PDF, and modern Office documents (DOCX, XLSX, and PPTX). The original attachment is cached in Loom's local app data under its conversation and referenced from that message, so it remains available for a future per-chat file library. Deleting the message, clearing the chat, deleting the conversation, or deleting its Agent removes those cached files. Conversation attachment list and download endpoints are available for a future sidebar library.
+
+Images are sent as image input when the selected Agent is configured for an image-capable model; otherwise Loom asks the user to enable image input or choose a compatible model. Loom does not have a single raw-file input format shared by all compatible providers. It extracts selectable PDF text locally for ordinary chat-completions providers; scanned PDFs with no selectable text need OCR before those providers can use them. For the built-in ChatGPT Responses provider, Loom sends the original PDF as a file input without first extracting it. Office documents are extracted locally and included as text. Legacy Office formats, archives, audio, video, and other binary formats are not passed to the model and return an explicit unsupported-format error.
+
+Users can attach up to 8 files per message, with a 2 MB limit per file. Extracted text is capped at 120,000 characters per file. Office archive extraction also limits individual expanded document parts to 8 MB and aggregate extracted parts to 16 MB. The file picker API can list a directory and read an individual text file for user-selected attachments. This user-operated attachment flow is separate from the opt-in Local Access skill. The MCP server does not expose these filesystem APIs.
 
 ## Conversations and exports
 

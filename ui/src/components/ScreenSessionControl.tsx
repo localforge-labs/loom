@@ -1,6 +1,6 @@
-import { useState } from "react";
 import { LoaderCircle, MonitorUp, MousePointer2, Square, X } from "@/components/ui/icons";
 import { Button } from "./ui/button";
+import { Switch } from "./ui/switch";
 import type { ScreenSessionController } from "../hooks/useScreenSession";
 
 export default function ScreenSessionControl({
@@ -8,20 +8,49 @@ export default function ScreenSessionControl({
   canShare,
   compact = false,
   disabled = false,
+  showSessionButton = true,
+  teamMode = false,
+  desktopControlRequested = false,
+  onDesktopControlRequestedChange,
+  toggleOnly = false,
+  controlId,
 }: {
   controller: ScreenSessionController;
   canShare: boolean;
   compact?: boolean;
   disabled?: boolean;
+  showSessionButton?: boolean;
+  teamMode?: boolean;
+  desktopControlRequested?: boolean;
+  onDesktopControlRequestedChange?: (enabled: boolean) => void;
+  toggleOnly?: boolean;
+  controlId?: string;
 }) {
   const { capabilities, targets, selectedTargetId, setSelectedTargetId, session, frame, busy, error, running, start, stop } = controller;
-  const [desktopControlRequested, setDesktopControlRequested] = useState(false);
   const unavailable = capabilities !== null && !capabilities.supported;
   const buttonDisabled = disabled || busy || !capabilities?.supported || (!running && !canShare);
+  if (toggleOnly) {
+    if (!capabilities?.desktop_control) return null;
+    const toggleTitle = running
+      ? "Screen input permission is chosen when the session starts. Stop and restart to change it."
+      : capabilities.system_picker
+        ? "Linux will ask you to choose a screen or window when sharing."
+        : `Let the ${teamMode ? "team lead" : "selected Agent"} use the system pointer and keyboard during this screen session.`;
+    return (
+      <Switch
+        id={controlId}
+        checked={running ? session?.desktop_control_enabled === true : desktopControlRequested}
+        onCheckedChange={onDesktopControlRequestedChange}
+        disabled={disabled || busy || running}
+        title={error || session?.error || toggleTitle}
+        aria-label="Allow mouse and keyboard"
+      />
+    );
+  }
 
   return (
     <div className={`flex min-w-0 items-center gap-2 ${compact ? "text-[11px]" : "text-xs"}`}>
-      <Button
+      {showSessionButton && <Button
         type="button"
         variant={running ? "secondary" : "outline"}
         size="sm"
@@ -33,7 +62,7 @@ export default function ScreenSessionControl({
       >
         {busy ? <LoaderCircle className="animate-spin" /> : running ? <Square /> : <MonitorUp />}
         {session?.state === "stopping" ? "Retry stop" : running ? "Stop screen" : "Share screen"}
-      </Button>
+      </Button>}
 
       {targets.length > 1 && !running && (
         <select
@@ -50,16 +79,16 @@ export default function ScreenSessionControl({
       )}
 
       {capabilities?.desktop_control && (
-        <label className="flex shrink-0 items-center gap-1.5 text-muted-foreground" title="The selected team lead can use desktop input for this session. Other Agents stay read-only.">
+        <label className="flex shrink-0 items-center gap-1.5 text-muted-foreground" title={running ? "Screen input permission is chosen when the session starts. Stop and restart to change it." : `Let the ${teamMode ? "team lead" : "selected Agent"} use the system pointer and keyboard during this screen session.`}>
           <input
             type="checkbox"
             checked={running ? session?.desktop_control_enabled === true : desktopControlRequested}
-            onChange={(event) => setDesktopControlRequested(event.target.checked)}
+            onChange={(event) => onDesktopControlRequestedChange?.(event.target.checked)}
             disabled={disabled || busy || running}
             className="accent-primary"
           />
           <MousePointer2 className="size-3.5" />
-          <span>{running ? (session?.desktop_control_enabled ? "Lead can control" : "Read-only") : "Allow lead control"}</span>
+          <span>{running ? (session?.desktop_control_enabled ? (teamMode ? "Lead can control" : "Control enabled") : "Read-only · restart to allow control") : teamMode ? "Allow lead control" : "Allow mouse and keyboard"}</span>
         </label>
       )}
 

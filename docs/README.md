@@ -14,7 +14,7 @@ Loom is a local-first desktop chat app built with a Rust service and a React int
 - [Skills and files](skills-and-files.md): Markdown skills, attachments, workspace selection, and file picker behavior.
 - [Screen sessions](screen-sessions.md): capture grants, desktop-control retry loop, app launching, and platform behavior.
 - [Interactive prompts](interactive-prompts.md): the prompt inventory, skill links, and trust boundaries for reusable response UI.
-- [Accounts and integrations](accounts-and-integrations.md): sign-in, GitHub connection, and cloud-sync status.
+- [Accounts and integrations](accounts-and-integrations.md): sign-in, connected service integrations, and cloud-sync status.
 - [Configuration and local data](configuration-and-data.md): paths, environment variables, persistence, and backups.
 
 ## Interfaces and development

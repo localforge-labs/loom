@@ -397,8 +397,8 @@ function ChatGPTPlanCard({ onRefresh }: {
               <ProviderMark baseUrl="https://api.openai.com/v1" />
             </div>
             <div>
-              <h3 className="font-medium">Codex with ChatGPT plan</h3>
-              <p className="mt-1 text-sm text-muted-foreground">Connect your ChatGPT account to use its Codex models in Loom.</p>
+              <h3 className="font-medium">ChatGPT plan</h3>
+              <p className="mt-1 text-sm text-muted-foreground">Connect your ChatGPT plan to use its supported models in Loom.</p>
             </div>
           </div>
           {account?.connected ? (
@@ -413,7 +413,7 @@ function ChatGPTPlanCard({ onRefresh }: {
         </div>
         <div className="space-y-1 text-sm">
           {account?.email && <p className="text-muted-foreground">Connected as {account.email}</p>}
-          {account?.connected && <Badge variant="secondary"><Check /> Codex connected</Badge>}
+          {account?.connected && <Badge variant="secondary"><Check /> Plan connected</Badge>}
           {message && <p role="status" className="text-muted-foreground">{message}</p>}
           {error && <p role="alert" className="text-destructive">{error}</p>}
         </div>
@@ -450,7 +450,7 @@ function OpenAiProviderItem({
       badges={(
         <div className="flex flex-wrap gap-1.5">
           {apiProvider?.has_key && <Badge variant="secondary"><Check /> API key</Badge>}
-          {codexProvider && <Badge variant="secondary"><Check /> Codex connected</Badge>}
+          {codexProvider && <Badge variant="secondary"><Check /> Plan connected</Badge>}
         </div>
       )}
       onOpen={onOpen}
@@ -583,7 +583,7 @@ function OpenAiProviderDetail({
         <div className="grid size-12 shrink-0 place-items-center rounded-xl bg-muted"><ProviderMark baseUrl="https://api.openai.com/v1" /></div>
         <div>
           <h2 id="openai-detail-heading" className="text-xl font-semibold tracking-tight">OpenAI</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Choose API access or connect Codex through your ChatGPT plan.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Choose API access or use plan-supported models with your ChatGPT account.</p>
         </div>
       </div>
       <div className="grid gap-4 lg:grid-cols-2">

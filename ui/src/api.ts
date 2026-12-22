@@ -55,7 +55,19 @@ export type MessageMeta = {
   assigned_agents?: TeamAssignmentAgent[];
   assignment_skill_id?: string;
   response_time_ms?: number;
+  tool_activities?: McpToolActivity[];
   [key: string]: any;
+};
+
+export type ConversationAttachment = {
+  id: string;
+  conversation_id: string;
+  message_id: string;
+  name: string;
+  size: number;
+  mime_type: string;
+  created_at: number;
+  available: boolean;
 };
 
 export type Provider = {
@@ -71,6 +83,34 @@ export type ChatGPTAccount = {
   connected: boolean;
   email: string | null;
   provider_id: string;
+};
+
+export type ChatGPTUsageWindow = {
+  used_percent?: number | null;
+  limit_window_seconds?: number | null;
+  window_minutes?: number | null;
+  reset_after_seconds?: number | null;
+  reset_at?: number | null;
+};
+
+export type ChatGPTUsageRateLimit = {
+  allowed?: boolean | null;
+  limit_reached?: boolean | null;
+  primary_window?: ChatGPTUsageWindow | null;
+  secondary_window?: ChatGPTUsageWindow | null;
+};
+
+export type ChatGPTUsage = {
+  connected: boolean;
+  plan_type?: string | null;
+  ordinary_usage_allowed?: boolean | null;
+  rate_limit?: ChatGPTUsageRateLimit | null;
+  credits?: Record<string, unknown> | null;
+  spend_control?: Record<string, unknown> | null;
+  additional_rate_limits?: Array<Record<string, unknown>> | null;
+  rate_limit_reset_credits?: Record<string, unknown> | null;
+  rate_limit_reached_type?: Record<string, unknown> | null;
+  checked_at?: number;
 };
 
 export type ChatGPTOAuthAttempt = {
@@ -121,6 +161,7 @@ export type Settings = {
   workspace: string;
   default_agent_id: string;
   memory_enabled: boolean;
+  enter_to_send: boolean;
   mcp_approval_mode: McpApprovalMode;
   link_open_mode: LinkOpenMode;
 };
@@ -129,6 +170,17 @@ export type AppInfo = {
   name: string;
   version: string;
   build_number: string;
+};
+
+export type UpdateStatus = {
+  phase: "idle" | "checking" | "downloading" | "installing" | "up_to_date" | "available" | "ready" | "restarting" | "error" | string;
+  current_version: string;
+  current_build_number: string;
+  latest_version: string | null;
+  latest_build_number: string | null;
+  release_url: string | null;
+  message: string;
+  restart_available: boolean;
 };
 
 export type LoomServerInfo = {
@@ -265,6 +317,11 @@ export type McpApprovalRequest = {
   danger_reason?: string;
   expires_in_seconds: number;
   expires_at_ms: number;
+  conversation_id?: string;
+  message_id?: string;
+  message?: Message;
+  status?: "pending" | "approved" | "denied" | "expired" | "cancelled";
+  allow_for_task?: boolean;
 };
 
 export type McpToolActivity = {
@@ -274,6 +331,7 @@ export type McpToolActivity = {
   approval: "manual" | "balanced_auto" | "full_access" | "not_exposed" | "user_handoff" | "task_scope";
   read_only: boolean;
   agent_id?: string;
+  elapsed_ms?: number | null;
 };
 
 export type AppState = {
@@ -304,15 +362,39 @@ export type CloudInfo = {
   message: string;
 };
 
-export type IntegrationStatus = { connected: boolean; login: string | null };
-export type ExternalIntegrationName = "notion" | "linear" | "slack" | "gitlab" | "jira";
-export type ExternalIntegrationStatus = { connected: boolean; account: string | null };
+export type IntegrationAccountProfile = {
+  id?: string | null;
+  name?: string | null;
+  email?: string | null;
+  avatar_url?: string | null;
+  workspace_id?: string | null;
+  workspace_name?: string | null;
+};
+export type IntegrationStatus = { connected: boolean; login: string | null; connection_method?: "oauth" | "token" | "none"; profile?: IntegrationAccountProfile | null };
+export type ExternalIntegrationName = "notion" | "linear" | "slack" | "gitlab" | "jira" | "asana" | "todoist" | "render" | "cloudflare" | "vercel";
+export type ExternalIntegrationStatus = {
+  connected: boolean;
+  account: string | null;
+  connection_method?: "oauth" | "token" | "none";
+  profile?: IntegrationAccountProfile | null;
+};
+export type IntegrationOAuthClientConfig = {
+  configured: boolean;
+  client_id: string;
+  client_metadata_url?: string;
+  redirect_uri: string;
+};
+export type IntegrationOAuthAttempt = { id: string; url: string; timeout_seconds: number };
+export type IntegrationOAuthAccount = { id: string; account: string; profile?: IntegrationAccountProfile | null };
+export type IntegrationOAuthStatus = { status: "pending" | "connected" | "failed" | "expired"; message?: string | null };
 export type ExternalIntegrationSearch = {
   results?: Array<{ id?: string; title?: string; url?: string; last_edited_time?: string }>;
   issues?: Array<{ identifier?: string; title?: string; description?: string; url?: string; priority?: number; state?: { name?: string }; assignee?: { name?: string }; team?: { name?: string } }>;
   gitlab_issues?: Array<{ id?: number; title?: string; web_url?: string; state?: string; references?: { full?: string }; author?: { name?: string } }>;
   messages?: Array<{ text?: string; permalink?: string; user_name?: string; channel?: { name?: string }; ts?: string }>;
   jira_issues?: Array<{ key?: string; summary?: string; description?: string; url?: string; status?: string; assignee?: string; project?: string; updated?: string }>;
+  asana_tasks?: Array<{ gid?: string; name?: string; notes?: string; permalink_url?: string; due_on?: string; completed?: boolean; assignee?: string; projects?: string[] }>;
+  todoist_tasks?: Array<{ id?: string; content?: string; description?: string; url?: string; priority?: number; due?: { date?: string; string?: string; datetime?: string } }>;
 };
 export type GitHubOAuthStatus = { configured: boolean; client_id: string };
 export type GitHubDevice = { device_code: string; user_code: string; verification_uri: string; expires_in: number; interval?: number };
@@ -369,6 +451,9 @@ async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   appInfo: () => jsonFetch<AppInfo>("/api/app-info"),
+  updateStatus: () => jsonFetch<UpdateStatus>("/api/app/update"),
+  checkForUpdates: () => jsonFetch<UpdateStatus>("/api/app/update", { method: "POST" }),
+  restartForUpdate: () => jsonFetch<UpdateStatus>("/api/app/update/restart", { method: "POST" }),
   serverInfo: () => jsonFetch<LoomServerInfo>("/api/server/info"),
   dataApiToken: () => jsonFetch<{ token: string }>("/api/auth/token"),
   state: () => jsonFetch<AppState>("/api/state"),
@@ -448,13 +533,31 @@ export const api = {
     jsonFetch<{ repositories: GitHubRepo[] }>("/api/integrations/github/repos"),
   externalIntegrationStatus: (service: ExternalIntegrationName) =>
     jsonFetch<ExternalIntegrationStatus>(`/api/integrations/${service}`),
-  connectExternalIntegration: (service: ExternalIntegrationName, token: string, details?: { email?: string; site?: string }) =>
+  connectExternalIntegration: (service: ExternalIntegrationName, token: string, details?: { email?: string; site?: string; workspace_gid?: string }) =>
     jsonFetch<ExternalIntegrationStatus>(`/api/integrations/${service}`, {
       method: "POST",
       body: JSON.stringify({ token, ...details }),
     }),
   disconnectExternalIntegration: (service: ExternalIntegrationName) =>
     jsonFetch<{ connected: boolean }>(`/api/integrations/${service}`, { method: "DELETE" }),
+  startIntegrationOAuth: (service: ExternalIntegrationName, addAccount = false) =>
+    jsonFetch<IntegrationOAuthAttempt>("/api/integrations/oauth", {
+      method: "POST", body: JSON.stringify({ service, add_account: addAccount }),
+    }),
+  integrationOAuthAccounts: (service: ExternalIntegrationName) =>
+    jsonFetch<{ accounts: IntegrationOAuthAccount[] }>(`/api/integrations/oauth/accounts/${encodeURIComponent(service)}`),
+  disconnectIntegrationOAuthAccount: (service: ExternalIntegrationName, accountId: string) =>
+    jsonFetch<{ connected: boolean }>(`/api/integrations/oauth/accounts/${encodeURIComponent(service)}/${encodeURIComponent(accountId)}`, { method: "DELETE" }),
+  integrationOAuthClientConfig: (service: ExternalIntegrationName) =>
+    jsonFetch<IntegrationOAuthClientConfig>(`/api/integrations/oauth/config/${encodeURIComponent(service)}`),
+  saveIntegrationOAuthClientConfig: (service: ExternalIntegrationName, client_id: string, client_secret: string, client_metadata_url?: string) =>
+    jsonFetch<IntegrationOAuthClientConfig>(`/api/integrations/oauth/config/${encodeURIComponent(service)}`, {
+      method: "POST", body: JSON.stringify({ client_id, client_secret, client_metadata_url }),
+    }),
+  integrationOAuthStatus: (id: string) =>
+    jsonFetch<IntegrationOAuthStatus>(`/api/integrations/oauth/${encodeURIComponent(id)}`),
+  cancelIntegrationOAuth: (id: string) =>
+    jsonFetch<{ ok: boolean }>(`/api/integrations/oauth/${encodeURIComponent(id)}`, { method: "DELETE" }),
   searchExternalIntegration: (service: ExternalIntegrationName, query: string) =>
     jsonFetch<ExternalIntegrationSearch>(`/api/integrations/${service}/search`, {
       method: "POST",
@@ -564,6 +667,7 @@ export const api = {
 
   providers: () => jsonFetch<{ providers: Provider[] }>("/api/providers"),
   chatGptAccount: () => jsonFetch<ChatGPTAccount>("/api/providers/chatgpt/status"),
+  chatGptUsage: () => jsonFetch<ChatGPTUsage>("/api/providers/chatgpt/usage"),
   startChatGptOAuth: () => jsonFetch<ChatGPTOAuthAttempt>("/api/providers/chatgpt/oauth", { method: "POST" }),
   chatGptOAuthStatus: (id: string) =>
     jsonFetch<ProviderOAuthStatus>(`/api/providers/chatgpt/oauth/${encodeURIComponent(id)}`),
@@ -633,6 +737,10 @@ export const api = {
     ),
   conversation: (id: string) =>
     jsonFetch<{ conversation: Conversation; messages: Message[]; team_settings?: TeamChatSettings | null }>(`/api/conversations/${id}`),
+  conversationAttachments: (id: string) =>
+    jsonFetch<{ attachments: ConversationAttachment[] }>(`/api/conversations/${encodeURIComponent(id)}/attachments`),
+  conversationAttachmentUrl: (id: string, attachmentId: string) =>
+    `/api/conversations/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attachmentId)}`,
   create: (payload: { title?: string; agent_id?: string; workspace?: string; direct_agent_chat?: boolean }) =>
     jsonFetch<{ conversation: Conversation }>("/api/conversations", {
       method: "POST",

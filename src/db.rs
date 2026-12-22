@@ -556,8 +556,12 @@ pub fn mark_unanswered_user_messages(
     conn.execute(
         "UPDATE messages
          SET meta = CASE
-             WHEN meta IS NULL OR trim(meta) = '' THEN '{\"failed\":true}'
-             WHEN json_valid(meta) THEN json_set(meta, '$.failed', json('true'))
+             WHEN meta IS NULL OR trim(meta) = '' THEN '{\"failed\":true,\"failure_reason\":\"The previous attempt did not receive a reply.\"}'
+             WHEN json_valid(meta) THEN json_set(
+                 meta,
+                 '$.failed', json('true'),
+                 '$.failure_reason', coalesce(json_extract(meta, '$.failure_reason'), 'The previous attempt did not receive a reply.')
+             )
              ELSE meta
            END
          WHERE conversation_id = ?1
@@ -573,15 +577,23 @@ pub fn mark_unanswered_user_messages(
 }
 
 pub fn mark_message_failed(conn: &Connection, message_id: &str) -> rusqlite::Result<usize> {
+    mark_message_failed_with_reason(conn, message_id, None)
+}
+
+pub fn mark_message_failed_with_reason(
+    conn: &Connection,
+    message_id: &str,
+    reason: Option<&str>,
+) -> rusqlite::Result<usize> {
     conn.execute(
         "UPDATE messages
          SET meta = CASE
-             WHEN meta IS NULL OR trim(meta) = '' THEN '{\"failed\":true}'
-             WHEN json_valid(meta) THEN json_set(meta, '$.failed', json('true'))
+             WHEN meta IS NULL OR trim(meta) = '' THEN json_object('failed', json('true'), 'failure_reason', ?2)
+             WHEN json_valid(meta) THEN json_set(meta, '$.failed', json('true'), '$.failure_reason', coalesce(?2, json_extract(meta, '$.failure_reason')))
              ELSE meta
            END
          WHERE id = ?1 AND role = 'user'",
-        params![message_id],
+        params![message_id, reason],
     )
 }
 

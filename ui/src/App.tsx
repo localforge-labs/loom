@@ -64,6 +64,7 @@ import {
   BrowserHandoffRequest,
   BrowserPreview,
   BrowserTabState,
+  type ChatGPTUsage,
   Message,
   MessageMeta,
   StreamEvent,
@@ -73,11 +74,12 @@ import {
 } from "./api";
 const Markdown = lazy(() => import("./components/Markdown"));
 import AgentAvatar from "./components/AgentAvatar";
-import { AGENT_AVATAR_STYLES, YARN_COLORS } from "./components/agentAvatars";
 import AgentIdentity from "./components/AgentIdentity";
 import ReasoningDisclosure from "./components/ReasoningDisclosure";
 const SettingsPage = lazy(() => import("./components/Settings"));
 const ProvidersPage = lazy(() => import("./components/ProvidersPage"));
+const UsagePage = lazy(() => import("./components/UsagePage"));
+import UsageIndicator from "./components/UsageIndicator";
 const AccountPage = lazy(() => import("./components/AccountPage"));
 const IntegrationsPage = lazy(() => import("./components/IntegrationsPage"));
 const FilePicker = lazy(() => import("./components/FilePicker"));
@@ -85,6 +87,7 @@ import TeamChatSettingsDrawer, {
   TeamChatIcon,
 } from "./components/TeamChatSettingsDrawer";
 import ChatSettingsDrawer from "./components/ChatSettingsDrawer";
+import type { AgentModelConfig } from "./components/AgentModelSettings";
 const TeamChatSetup = lazy(() => import("./components/TeamChatSetup"));
 import ThinkingMessage from "./components/ThinkingMessage";
 import ConfirmationDialog from "./components/ConfirmationDialog";
@@ -98,93 +101,17 @@ const LocalProcessesDrawer = lazy(() => import("./components/LocalProcessesDrawe
 import ScreenSessionControl from "./components/ScreenSessionControl";
 import { useScreenSession } from "./hooks/useScreenSession";
 
-const CHECKING_FACE_ORBITS = [
-  { rotation: 0, phase: -Math.PI / 2 },
-  { rotation: Math.PI / 3, phase: 0 },
-  { rotation: -Math.PI / 3, phase: Math.PI },
-  { rotation: 0, phase: Math.PI / 2 },
-] as const;
-
 function AuthCheckingAnimation() {
-  const artRef = useRef<HTMLDivElement | null>(null);
-  const faceRefs = useRef<Array<HTMLSpanElement | null>>([]);
-
-  useEffect(() => {
-    const art = artRef.current;
-    if (!art) return;
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    let frameId = 0;
-    let startTime: number | null = null;
-
-    const positionFaces = (elapsedMs: number) => {
-      const { width, height } = art.getBoundingClientRect();
-      const radiusX = width / 2;
-      const radiusY = height / 2 * 0.46;
-      CHECKING_FACE_ORBITS.forEach((orbit, index) => {
-        const face = faceRefs.current[index];
-        if (!face) return;
-        const angle = orbit.phase + elapsedMs / 22_000 * Math.PI * 2;
-        const localX = radiusX * Math.cos(angle);
-        const localY = radiusY * Math.sin(angle);
-        const cos = Math.cos(orbit.rotation);
-        const sin = Math.sin(orbit.rotation);
-        const x = localX * cos - localY * sin;
-        const y = localX * sin + localY * cos;
-        const behind = Math.sin(angle) < 0;
-        face.style.transform = `translate(-50%, -50%) translate(${x}px, ${y}px) scale(${behind ? 0.94 : 1})`;
-        face.style.zIndex = behind ? "5" : "20";
-      });
-    };
-
-    const animate = (time: number) => {
-      if (reducedMotion.matches) {
-        positionFaces(0);
-        frameId = 0;
-        return;
-      }
-      startTime ??= time;
-      positionFaces(time - startTime);
-      frameId = window.requestAnimationFrame(animate);
-    };
-    const restartMotion = () => {
-      window.cancelAnimationFrame(frameId);
-      startTime = null;
-      frameId = window.requestAnimationFrame(animate);
-    };
-
-    restartMotion();
-    reducedMotion.addEventListener("change", restartMotion);
-    return () => {
-      window.cancelAnimationFrame(frameId);
-      reducedMotion.removeEventListener("change", restartMotion);
-    };
-  }, []);
-
   return (
-    <div ref={artRef} className="loom-auth-checking__art loom-auth-art relative size-[180px]" aria-hidden="true">
-      <div className="loom-auth-orbit loom-auth-orbit--wide" />
-      <div className="loom-auth-orbit loom-auth-orbit--diagonal-one" />
-      <div className="loom-auth-orbit loom-auth-orbit--diagonal-two" />
-      <div className="loom-auth-orbit loom-auth-orbit--thread-one" />
-      <div className="loom-auth-orbit loom-auth-orbit--thread-two" />
-      <div className="loom-auth-nucleus loom-auth-checking__nucleus left-1/2 top-1/2">
+    <div className="loom-startup-loading__art" aria-hidden="true">
+      <div className="loom-startup-loading__brand">
         <img src="/loom-icon.png" alt="" className="size-full rounded-xl object-cover" />
       </div>
-      {AGENT_AVATAR_STYLES.slice(0, 4).map((style, index) => (
-        <span
-          key={style.id}
-          ref={(element) => { faceRefs.current[index] = element; }}
-          className="loom-auth-yarn loom-auth-checking__yarn"
-        >
-          <AgentAvatar
-            name={`Agent sign-in face ${index + 1}`}
-            avatarStyle={style.id}
-            color={YARN_COLORS[index * 3].value}
-            size={34}
-            className="rounded-full border-2 border-background bg-background shadow-lg"
-          />
-        </span>
-      ))}
+      <div className="loom-startup-loading__threads">
+        <span className="loom-startup-loading__thread" />
+        <span className="loom-startup-loading__thread" />
+        <span className="loom-startup-loading__thread" />
+      </div>
     </div>
   );
 }
@@ -214,9 +141,10 @@ type View =
   | "integrations"
   | "integration-detail"
   | "settings"
+  | "usage"
   | "account";
 
-type WorkspaceTabId = "chat" | "providers" | "integrations" | "settings" | "account";
+type WorkspaceTabId = "chat" | "providers" | "integrations" | "settings" | "usage" | "account";
 
 type Run = {
   agent_id: string;
@@ -299,18 +227,106 @@ function formatResponseTime(milliseconds?: number): string | null {
   return `${minutes}m ${String(Math.round(seconds % 60)).padStart(2, "0")}s`;
 }
 
+function ToolActivityDetails({ activities }: { activities?: McpToolActivity[] }) {
+  const [open, setOpen] = useState(false);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!panelRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open]);
+
+  if (!activities?.length) return null;
+  const statusLabel = (status: McpToolActivity["status"]) => ({
+    running: "Running",
+    completed: "Done",
+    denied: "Denied",
+    failed: "Failed",
+    blocked: "Blocked",
+  })[status];
+
+  return (
+    <div className="relative inline-flex" ref={panelRef}>
+      <Button
+        type="button"
+        variant="ghost"
+        size="xs"
+        className="h-5 gap-1 px-1 text-[11px] text-muted-foreground"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <Plug className="size-3" />
+        Tools {activities.length}
+      </Button>
+      {open && (
+        <div
+          role="dialog"
+          aria-label="Tool call details"
+          className="absolute bottom-full left-0 z-50 mb-2 max-h-80 w-[min(22rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-xl"
+        >
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <div className="text-xs font-semibold">Tool calls</div>
+            <span className="text-[11px] text-muted-foreground">{activities.length} total</span>
+          </div>
+          <div className="space-y-2">
+            {activities.map((activity) => {
+              const duration = formatResponseTime(activity.elapsed_ms ?? undefined);
+              return (
+                <div key={activity.call_id} className="rounded-lg border border-border/70 bg-muted/30 p-2.5">
+                  <div className="flex min-w-0 items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-start gap-2">
+                      {activity.status === "running" ? (
+                        <Loader2 className="mt-0.5 size-3.5 shrink-0 animate-spin text-muted-foreground" />
+                      ) : (
+                        <Plug className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                      )}
+                      <span className="break-words text-xs font-medium">{activity.tool_name}</span>
+                    </div>
+                    <Badge variant={activity.status === "completed" ? "outline" : activity.status === "running" ? "secondary" : "destructive"}>
+                      {statusLabel(activity.status)}
+                    </Badge>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
+                    <span>{activity.read_only ? "Read only" : "May change data"}</span>
+                    {duration && <span className="inline-flex items-center gap-1"><Clock3 className="size-3" />{duration}</span>}
+                    {!duration && activity.status === "running" && <span>In progress</span>}
+                    {!duration && activity.status !== "running" && <span>No run time</span>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ResponseDetails({
   reasoning,
   showReasoning,
   responseTimeMs,
+  toolActivities,
 }: {
   reasoning?: string;
   showReasoning: boolean;
   responseTimeMs?: number;
+  toolActivities?: McpToolActivity[];
 }) {
   const visibleReasoning = showReasoning && reasoning?.trim() ? reasoning : undefined;
   const duration = formatResponseTime(responseTimeMs);
-  if (!visibleReasoning && !duration) return null;
+  if (!visibleReasoning && !duration && !toolActivities?.length) return null;
 
   return (
     <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -325,6 +341,7 @@ function ResponseDetails({
           {duration}
         </span>
       )}
+      <ToolActivityDetails activities={toolActivities} />
     </div>
   );
 }
@@ -408,17 +425,7 @@ export default function App() {
   const [mcpApprovalClock, setMcpApprovalClock] = useState(() => Date.now());
   const [mcpActivities, setMcpActivities] = useState<McpToolActivity[]>([]);
   const [answeringMcpApprovals, setAnsweringMcpApprovals] = useState<string[]>([]);
-  const activeMcpApproval = pendingMcpApprovals[0] ?? null;
   const hasPendingMcpApprovals = pendingMcpApprovals.length > 0;
-  const mcpApprovalSecondsLeft = activeMcpApproval
-    ? Math.max(0, Math.ceil((activeMcpApproval.expires_at_ms - mcpApprovalClock) / 1000))
-    : 0;
-  const activeMcpSecondStep = Boolean(activeMcpApproval?.requires_second_approval
-    && (activeMcpApproval.first_approval_received || secondMcpApprovalId === activeMcpApproval.approval_id));
-  const activeMcpLocalReplyGrant = Boolean(activeMcpApproval
-    && activeMcpApproval.task_approval_label === "Local Access"
-    && activeMcpApproval.tool_name.startsWith("loom_local_")
-    && !activeMcpApproval.requires_second_approval);
   const [streamText, setStreamText] = useState("");
   const [reasoning, setReasoning] = useState("");
   const [handoffName, setHandoffName] = useState("");
@@ -435,6 +442,10 @@ export default function App() {
   const [editingTitle, setEditingTitle] = useState(false);
   const [renameConversationId, setRenameConversationId] = useState<string | null>(null);
   const [account, setAccount] = useState<Account | null>(null);
+  const [usage, setUsage] = useState<ChatGPTUsage | null>(null);
+  const [usageLoading, setUsageLoading] = useState(true);
+  const [usageRefreshing, setUsageRefreshing] = useState(false);
+  const [usageError, setUsageError] = useState("");
   const [authReady, setAuthReady] = useState(false);
   const [externalAuthBridge, setExternalAuthBridge] = useState<null | "pending" | "done" | "error">(null);
   const [externalAuthPurpose, setExternalAuthPurpose] = useState<"sign-in" | "link">("sign-in");
@@ -445,6 +456,35 @@ export default function App() {
   const [sidebarConfirmationError, setSidebarConfirmationError] = useState("");
   const [keepYarnSharedMemory, setKeepYarnSharedMemory] = useState(true);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
+  const usageAccountId = account?.id;
+
+  const refreshUsage = useCallback(async () => {
+    setUsageRefreshing(true);
+    try {
+      const result = await api.chatGptUsage();
+      setUsage(result);
+      setUsageError("");
+    } catch (reason) {
+      setUsageError(reason instanceof Error ? reason.message : "Usage details could not be loaded.");
+    } finally {
+      setUsageLoading(false);
+      setUsageRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!usageAccountId) {
+      setUsage(null);
+      setUsageError("");
+      setUsageLoading(false);
+      setUsageRefreshing(false);
+      return;
+    }
+    setUsageLoading(true);
+    void refreshUsage();
+    const timer = window.setInterval(() => void refreshUsage(), 60_000);
+    return () => window.clearInterval(timer);
+  }, [usageAccountId, refreshUsage]);
 
   // agent selection
   const [agentId, setAgentId] = useState<string>("");
@@ -461,6 +501,7 @@ export default function App() {
   const [teamColor, setTeamColor] = useState("plum");
   const [teamInstructions, setTeamInstructions] = useState("");
   const [teamChatOnlyMemory, setTeamChatOnlyMemory] = useState(false);
+  const [normalChatDesktopControlRequested, setNormalChatDesktopControlRequested] = useState(false);
   const [teamSettingsOpen, setTeamSettingsOpen] = useState(false);
   const [agentSettingsOpen, setAgentSettingsOpen] = useState(false);
   const [chatSettingsTitle, setChatSettingsTitle] = useState("");
@@ -486,7 +527,6 @@ export default function App() {
   const activeIdRef = useRef<string | null>(activeId);
   const runTokenRef = useRef(0);
   const resolvedMcpApprovalIdsRef = useRef(new Set<string>());
-  const activeMcpApprovalRef = useRef<McpApprovalRequest | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const scrollBox = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement | null>(null);
@@ -502,7 +542,6 @@ export default function App() {
   const latestAgentChatOpenerRef = useRef<(agent: Agent) => Promise<void>>(async () => {});
   const latestMegathreadOpenerRef = useRef<() => Promise<void>>(async () => {});
   const latestSendRef = useRef<(text: string, mentionAgentId: string | null, clearDraft: () => void) => Promise<void>>(async () => {});
-  activeMcpApprovalRef.current = activeMcpApproval;
   const scrollToBottom = useCallback((behavior: ScrollBehavior = "smooth") => {
     const box = scrollBox.current;
     if (!box) return;
@@ -807,6 +846,7 @@ export default function App() {
         const h = window.location.hash || "#/";
         setRouteHash(h);
         if (h === "#/settings") setView("settings");
+        else if (h === "#/usage") setView("usage");
         else if (h === "#/team/new") setView("team-setup");
         else if (h === "#/providers" || h === "#/agents" || h === "#/yarns") setView("providers");
         else if (h === "#/integrations" || h === "#/integrations/skills" || h === "#/integrations/agents") setView("integrations");
@@ -868,6 +908,7 @@ export default function App() {
       updateNavigationAvailability();
       setRouteHash(hash);
       if (hash === "#/settings") setView("settings");
+      else if (hash === "#/usage") setView("usage");
       else if (hash === "#/team/new") setView("team-setup");
       else if (hash === "#/providers" || hash === "#/agents" || hash === "#/yarns") setView("providers");
       else if (hash === "#/integrations" || hash === "#/integrations/skills" || hash === "#/integrations/agents") setView("integrations");
@@ -901,6 +942,8 @@ export default function App() {
     const target =
       view === "settings"
         ? "#/settings"
+        : view === "usage"
+          ? "#/usage"
         : view === "team-setup"
           ? "#/team/new"
         : view === "providers"
@@ -1005,6 +1048,18 @@ export default function App() {
           api.pendingBrowserHandoffs(),
         ]);
         if (disposed || runTokenRef.current !== runId) return;
+        const visibleConversationId = activeIdRef.current;
+        const recoveredMessages = requests
+          .filter((request) => request.conversation_id === visibleConversationId && request.message)
+          .map((request) => request.message as Message);
+        if (recoveredMessages.length > 0) {
+          setMessages((current) => {
+            if (activeIdRef.current !== visibleConversationId) return current;
+            const knownIds = new Set(current.map((message) => message.id));
+            const missing = recoveredMessages.filter((message) => !knownIds.has(message.id));
+            return missing.length > 0 ? [...current, ...missing] : current;
+          });
+        }
         setPendingMcpApprovals(
           requests.filter((request) => !resolvedMcpApprovalIdsRef.current.has(request.approval_id)),
         );
@@ -1064,6 +1119,31 @@ export default function App() {
     setResolvingBrowserHandoffs([]);
   }, []);
 
+  const updateMcpApprovalMessage = useCallback((
+    approvalId: string,
+    status: NonNullable<McpApprovalRequest["status"]>,
+    firstApprovalReceived?: boolean,
+    allowForTask?: boolean,
+  ) => {
+    setMessages((current) => current.map((message) => {
+      const meta = metaOf(message);
+      const approval = meta?.mcp_approval;
+      if (approval?.approval_id !== approvalId) return message;
+      return {
+        ...message,
+        meta: JSON.stringify({
+          ...meta,
+          mcp_approval: {
+            ...approval,
+            status,
+            ...(firstApprovalReceived === undefined ? {} : { first_approval_received: firstApprovalReceived }),
+            ...(allowForTask === undefined ? {} : { allow_for_task: allowForTask }),
+          },
+        }),
+      };
+    }));
+  }, []);
+
   const decideMcpApproval = useCallback(async (
     request: McpApprovalRequest,
     approved: boolean,
@@ -1075,12 +1155,14 @@ export default function App() {
     try {
       const response = await api.decideMcpApproval(request.approval_id, approved, allowForTask, confirmed);
       if (response.second_confirmation_required) {
+        updateMcpApprovalMessage(request.approval_id, "pending", true);
         setSecondMcpApprovalId(request.approval_id);
         setPendingMcpApprovals((requests) => requests.map((item) => item.approval_id === request.approval_id
           ? { ...item, first_approval_received: true }
           : item));
         return;
       }
+      updateMcpApprovalMessage(request.approval_id, approved ? "approved" : "denied", request.first_approval_received, allowForTask);
       resolvedMcpApprovalIdsRef.current.add(request.approval_id);
       setSecondMcpApprovalId((current) => current === request.approval_id ? null : current);
       setPendingMcpApprovals((requests) => requests.filter((item) => item.approval_id !== request.approval_id));
@@ -1089,34 +1171,7 @@ export default function App() {
     } finally {
       setAnsweringMcpApprovals((ids) => ids.filter((id) => id !== request.approval_id));
     }
-  }, [answeringMcpApprovals]);
-
-  useEffect(() => {
-    if (!activeMcpApproval) return;
-    const approvalId = activeMcpApproval.approval_id;
-    const handleApprovalEnter = (event: KeyboardEvent) => {
-      if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.repeat) return;
-      const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest("[data-mcp-approval-action]")) return;
-
-      const request = activeMcpApprovalRef.current;
-      if (!request || request.approval_id !== approvalId) return;
-
-      // While the approval popup is open, Enter approves instead of sending the composer draft.
-      event.preventDefault();
-      event.stopPropagation();
-      if (Math.ceil((request.expires_at_ms - Date.now()) / 1000) > 0) {
-        const secondStep = request.requires_second_approval
-          && (request.first_approval_received || secondMcpApprovalId === request.approval_id);
-        const allowForTask = Boolean(request.task_approval_label)
-          && request.tool_name.startsWith("loom_local_")
-          && !request.requires_second_approval;
-        void decideMcpApproval(request, true, allowForTask, secondStep);
-      }
-    };
-    window.addEventListener("keydown", handleApprovalEnter, true);
-    return () => window.removeEventListener("keydown", handleApprovalEnter, true);
-  }, [activeMcpApproval?.approval_id, decideMcpApproval, secondMcpApprovalId]);
+  }, [answeringMcpApprovals, updateMcpApprovalMessage]);
 
   const startNewChat = () => {
     runTokenRef.current += 1;
@@ -1184,8 +1239,14 @@ export default function App() {
   };
 
   const chooseAgent = (id: string) => {
+    if (activeId) return;
     setAgentId(id);
     if (!active?.is_team) setTeamMode(false);
+  };
+
+  const saveAgentModelConfig = async (id: string, payload: AgentModelConfig) => {
+    await api.updateAgent(id, payload);
+    setState(await api.state());
   };
 
   const saveChatSettings = async () => {
@@ -1205,12 +1266,13 @@ export default function App() {
         setTeamMode(false);
       }
       if (conversationId) {
-        await api.update(conversationId, {
+        const update: Record<string, unknown> = {
           title: chatSettingsTitle.trim() || active?.title || "New chat",
-          agent_id: agentId,
           system_prompt: chatSettingsInstructions,
           workspace: chatSettingsWorkspace,
-        });
+        };
+        if (!activeId) update.agent_id = agentId;
+        await api.update(conversationId, update);
         const refreshed = await api.conversation(conversationId);
         setActive(refreshed.conversation);
         setMessages(refreshed.messages);
@@ -1239,6 +1301,9 @@ export default function App() {
     && (teamMode
       ? screenAgentIds.some((id) => agents.find((agent) => agent.id === id)?.supports_images === true)
       : agents.find((agent) => agent.id === screenAgentIds[0])?.supports_images === true);
+  useEffect(() => {
+    setNormalChatDesktopControlRequested(false);
+  }, [activeId, teamMode]);
   useEffect(() => {
     if (view !== "chat" && screenSession.running) void screenSession.stop();
   }, [view, screenSession.running, screenSession.stop]);
@@ -1322,15 +1387,18 @@ export default function App() {
         });
         conversationId = created.conversation.id;
       }
-      await api.update(conversationId, {
+      const update: Record<string, unknown> = {
         title,
         team_icon: teamIcon,
         team_color: teamColor,
         team_instructions: teamInstructions,
         team_chat_only_memory: teamChatOnlyMemory,
-        team_agent_ids: teamIds.slice(0, 4),
-        team_lead_agent_id: (teamIds.includes(leadId) ? leadId : teamIds[0]) || undefined,
-      });
+      };
+      if (!activeId) {
+        update.team_agent_ids = teamIds.slice(0, 4);
+        update.team_lead_agent_id = (teamIds.includes(leadId) ? leadId : teamIds[0]) || undefined;
+      }
+      await api.update(conversationId, update);
       const refreshed = await api.conversation(conversationId);
       setActive(refreshed.conversation);
       setMessages(refreshed.messages);
@@ -1539,20 +1607,37 @@ export default function App() {
             : handoff));
           break;
         }
-        case "mcp_approval_required":
+        case "mcp_approval_required": {
           // Approval lives in the chat. Browser tool calls can activate the
-          // separate webview, so return here before showing the decision card.
+          // separate webview, so return here before showing the decision broadcast.
           setBrowserTabActive(false);
+          const request = ev as unknown as McpApprovalRequest & { message?: Message };
           setPendingMcpApprovals((requests) => {
-            const request = ev as unknown as McpApprovalRequest;
             return [...requests.filter((item) => item.approval_id !== request.approval_id), request];
           });
+          if (request.message && (request.conversation_id === createdId || request.conversation_id === activeIdRef.current)) {
+            setMessages((current) => current.some((message) => message.id === request.message?.id)
+              ? current
+              : [...current, request.message as Message]);
+          }
           break;
+        }
+        case "mcp_approval_resolved": {
+          const approvalId = String(ev.approval_id || "");
+          const status = ev.status as NonNullable<McpApprovalRequest["status"]>;
+          if (approvalId && ["approved", "denied", "expired", "cancelled"].includes(status)) {
+            updateMcpApprovalMessage(approvalId, status);
+            resolvedMcpApprovalIdsRef.current.add(approvalId);
+            setPendingMcpApprovals((requests) => requests.filter((request) => request.approval_id !== approvalId));
+            setSecondMcpApprovalId((current) => current === approvalId ? null : current);
+          }
+          break;
+        }
         case "mcp_tool_activity":
           setMcpActivities((items) => {
             const activity = ev as unknown as McpToolActivity;
             const existing = items.findIndex((item) => item.call_id === activity.call_id);
-            if (existing < 0) return [...items, activity].slice(-8);
+            if (existing < 0) return [...items, activity];
             const next = items.slice();
             next[existing] = activity;
             return next;
@@ -2082,6 +2167,8 @@ export default function App() {
     || (showTeamSettings ? teamTitle || "New team chat" : "New chat");
   const basePageTitle = view === "team-setup"
     ? "Set up a team chat"
+    : view === "usage"
+      ? "Usage"
     : view === "providers"
       ? routeHash === "#/agents" || routeHash === "#/yarns" ? "Agents" : "Providers"
       : view === "integrations" || view === "integration-detail"
@@ -2173,6 +2260,11 @@ export default function App() {
     if (tab === "settings") {
       navigateRoute("#/settings");
       setView("settings");
+      return;
+    }
+    if (tab === "usage") {
+      navigateRoute("#/usage");
+      setView("usage");
       return;
     }
     navigateRoute("#/account");
@@ -2409,6 +2501,16 @@ export default function App() {
             </div>
           )}
           <div ref={setToolbarActionsTarget} className="flex shrink-0 items-center gap-1" />
+          <UsageIndicator
+            usage={usage}
+            providers={state?.providers || []}
+            loading={usageLoading}
+            error={usageError}
+            onClick={() => {
+              activateWorkspaceTab("usage");
+              void refreshUsage();
+            }}
+          />
           <Button
             type="button"
             variant={workspaceToolsOpen || terminalOpen || browserTabActive ? "secondary" : "ghost"}
@@ -2728,6 +2830,14 @@ export default function App() {
           >
             <Store /> {!sidebarCollapsed && "Integrations"}
           </Button>
+          <Button
+            variant={navVariant("usage")}
+            onClick={() => activateWorkspaceTab("usage")}
+            className={`w-full ${sidebarCollapsed ? "justify-center" : "justify-start"}`}
+            title={sidebarCollapsed ? "Usage" : undefined}
+          >
+            <Clock3 /> {!sidebarCollapsed && "Usage"}
+          </Button>
           <div className={`flex gap-1 ${sidebarCollapsed ? "flex-col items-center" : "min-w-0 items-center"}`}>
             <div className={sidebarCollapsed ? "w-full" : "min-w-0 flex-1"}>
               <Button
@@ -2866,6 +2976,16 @@ export default function App() {
             createYarnRequested={createYarnRequested}
             onCreateYarnRequestHandled={() => setCreateYarnRequested(false)}
           />
+        ) : view === "usage" ? (
+          <UsagePage
+            providers={state?.providers ?? []}
+            onOpenProviders={() => navigateProviders("#/providers")}
+            usage={usage}
+            loading={usageLoading}
+            refreshing={usageRefreshing}
+            error={usageError}
+            onRefresh={() => void refreshUsage()}
+          />
         ) : (
           <>
             <div className="flex min-h-0 min-w-0 flex-1">
@@ -2989,6 +3109,11 @@ export default function App() {
                   messages={messages}
                   agents={agents}
                   profileImage={account?.image}
+                  pendingApprovals={pendingMcpApprovals}
+                  answeringApprovals={answeringMcpApprovals}
+                  secondApprovalId={secondMcpApprovalId}
+                  approvalClock={mcpApprovalClock}
+                  onDecideApproval={decideMcpApproval}
                   onOpenAgent={openAgentChat}
                   onOpenSkill={(skillId) => navigateIntegrations(`#/integrations/skills/${encodeURIComponent(skillId)}`)}
                   onDeleteMessage={deleteMessage}
@@ -2997,18 +3122,8 @@ export default function App() {
                 {activeBusy && (
                   <div className="mb-6">
                     {mcpActivities.length > 0 && (
-                      <div className="mb-3 space-y-2" aria-live="polite">
-                        {mcpActivities.map((activity) => (
-                          <div key={activity.call_id} className="flex items-center gap-2 text-xs text-muted-foreground">
-                            {activity.status === "running" ? <Loader2 className="size-3 animate-spin" /> : <Plug className="size-3" />}
-                            <span>{activity.agent_id ? agents.find((agent) => agent.id === activity.agent_id)?.name || "Agent" : "Agent"}</span>
-                            <span>·</span>
-                            <span className="font-medium text-foreground">{activity.tool_name}</span>
-                            <Badge variant={activity.status === "completed" ? "outline" : activity.status === "running" ? "secondary" : "destructive"}>
-                              {activity.status === "completed" ? "Completed" : activity.status === "running" ? "Running" : activity.status === "denied" ? "Denied" : activity.status === "blocked" ? "Blocked" : "Failed"}
-                            </Badge>
-                          </div>
-                        ))}
+                      <div className="mb-3 ml-[50px]" aria-live="polite">
+                        <ToolActivityDetails activities={mcpActivities} />
                       </div>
                     )}
 
@@ -3196,108 +3311,6 @@ export default function App() {
                   </div>
                 )}
                 <div className="relative isolate w-full">
-                  {view === "chat" && activeBusy && activeMcpApproval && (
-                    <div
-                      key={activeMcpApproval.approval_id}
-                      className="absolute bottom-[calc(100%-0.65rem)] left-1/2 z-10 max-h-[min(55vh,28rem)] -translate-x-1/2 overflow-y-auto rounded-xl motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 motion-safe:duration-200"
-                      style={{ width: "min(1008px, calc(100vw - 2rem))" }}
-                      role="group"
-                      aria-labelledby="mcp-approval-title"
-                      aria-describedby="mcp-approval-description"
-                    >
-                      <div className="relative rounded-xl border border-border/70 bg-popover/85 p-3 text-popover-foreground shadow-lg ring-1 ring-foreground/10 backdrop-blur-xl">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Badge variant="secondary">
-                            {activeMcpSecondStep ? "Second approval needed" : "Approval needed"}
-                          </Badge>
-                          <span id="mcp-approval-title" className="min-w-0 text-sm font-medium">
-                            {activeMcpApproval.agent_name} wants to use <code className="break-all text-xs">{activeMcpApproval.tool_name}</code>
-                          </span>
-                          {pendingMcpApprovals.length > 1 && (
-                            <span className="text-xs text-muted-foreground">
-                              {pendingMcpApprovals.length} requests waiting
-                            </span>
-                          )}
-                        </div>
-                        <p id="mcp-approval-description" className="mt-1 text-xs text-muted-foreground">
-                          {activeMcpApproval.requires_second_approval
-                            ? activeMcpSecondStep
-                              ? "First approval recorded. Confirm the same action again to let Loom Assistant proceed."
-                              : `${activeMcpApproval.danger_reason ? `${activeMcpApproval.danger_reason} ` : ""}This Loom Assistant action needs two separate approvals, even when global access is set to Full access.`
-                            : activeMcpApproval.danger_reason
-                              ? `${activeMcpApproval.danger_reason} This action needs approval in every mode, including Full access.`
-                              : activeMcpApproval.read_only
-                                ? "Read-only request"
-                                : ["loom_local_write_file", "loom_local_run_command"].includes(activeMcpApproval.tool_name)
-                                  ? "Local file change or command request"
-                                  : "This request may change app data"}
-                          {!activeMcpApproval.requires_second_approval && (activeMcpLocalReplyGrant
-                            ? " · One approval covers ordinary Local Access for this reply; destructive or sensitive actions still ask separately."
-                            : activeMcpApproval.task_approval_label
-                              ? ` · Allow once, or grant ${activeMcpApproval.task_approval_label} only for this reply.`
-                              : " · applies to this call only · this Agent continues after your decision.")}
-                        </p>
-                        {activeMcpApproval.tool_description?.trim() && (
-                          <p className="mt-2 text-sm leading-relaxed">
-                            {activeMcpApproval.tool_description}
-                          </p>
-                        )}
-                        {Object.keys(activeMcpApproval.arguments ?? {}).length > 0 ? (
-                          <div className="mt-2">
-                            <div className="mb-1 text-xs font-medium text-muted-foreground">Requested parameters</div>
-                            <pre className="max-h-24 overflow-auto rounded-md bg-muted px-2.5 py-2 text-xs whitespace-pre-wrap break-words">
-                              {JSON.stringify(activeMcpApproval.arguments, null, 2)}
-                            </pre>
-                          </div>
-                        ) : (
-                          <p className="mt-2 text-xs text-muted-foreground">This tool does not need any parameters.</p>
-                        )}
-                        <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t pt-3">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            data-mcp-approval-action="deny"
-                            disabled={answeringMcpApprovals.includes(activeMcpApproval.approval_id)}
-                            onClick={() => void decideMcpApproval(activeMcpApproval, false)}
-                          >
-                            Deny
-                          </Button>
-                          {activeMcpApproval.task_approval_label && !activeMcpApproval.requires_second_approval && !activeMcpLocalReplyGrant && (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              data-mcp-approval-action="allow-task"
-                              disabled={answeringMcpApprovals.includes(activeMcpApproval.approval_id) || mcpApprovalSecondsLeft === 0}
-                              aria-label={`Allow ${activeMcpApproval.task_approval_label} for this reply. Request expires in ${formatMcpApprovalCountdown(mcpApprovalSecondsLeft)}.`}
-                              onClick={() => void decideMcpApproval(activeMcpApproval, true, true)}
-                            >
-                              Allow for this reply
-                            </Button>
-                          )}
-                          <Button
-                            size="sm"
-                            className="min-w-36 justify-center"
-                            autoFocus
-                            data-mcp-approval-action="allow"
-                            aria-keyshortcuts="Enter"
-                            disabled={answeringMcpApprovals.includes(activeMcpApproval.approval_id) || mcpApprovalSecondsLeft === 0}
-                            aria-label={`${activeMcpSecondStep ? "Confirm action" : activeMcpLocalReplyGrant ? "Allow Local Access for this reply" : "Allow once"}. Request expires in ${formatMcpApprovalCountdown(mcpApprovalSecondsLeft)}.`}
-                            onClick={() => void decideMcpApproval(activeMcpApproval, true, activeMcpLocalReplyGrant, activeMcpSecondStep)}
-                          >
-                            <span className="grid grid-cols-[1rem_auto_2.5rem] items-center gap-1.5">
-                              <span className="flex size-4 items-center justify-center">
-                                {answeringMcpApprovals.includes(activeMcpApproval.approval_id) ? <Loader2 className="animate-spin" /> : null}
-                              </span>
-                              <span>{activeMcpSecondStep ? "Confirm action" : activeMcpLocalReplyGrant ? "Allow for this reply" : "Allow once"}</span>
-                              <span className="text-right font-mono text-xs tabular-nums">
-                                {formatMcpApprovalCountdown(mcpApprovalSecondsLeft)}
-                              </span>
-                            </span>
-                          </Button>
-                        </div>
-                      </div>
-                    </div>
-                  )}
                   <div className="relative z-20">
                     <MessageComposer
                       key={`${activeId || "new"}-${composerResetKey}`}
@@ -3308,6 +3321,7 @@ export default function App() {
                       attachments={attachments}
                       inputRef={taRef}
                       busy={activeBusy}
+                      enterToSend={state?.settings.enter_to_send ?? true}
                       seed={draftSeed}
                       onSeedApplied={consumeDraftSeed}
                       onAttach={openAttachmentPicker}
@@ -3315,14 +3329,7 @@ export default function App() {
                       onStop={stop}
                       screenSharing={screenSession.running}
                       screenShareDisabled={screenSession.busy || !screenSession.capabilities?.supported || (!screenSession.running && !screenAgentsSupportImages)}
-                      onShareScreen={() => void (screenSession.running ? screenSession.stop() : screenSession.start(undefined, false))}
-                      screenSessionControl={screenSession.running ? (
-                        <ScreenSessionControl
-                          controller={screenSession}
-                          canShare={screenAgentsSupportImages}
-                          disabled={activeBusy}
-                        />
-                      ) : undefined}
+                      onShareScreen={() => void (screenSession.running ? screenSession.stop() : screenSession.start(undefined, normalChatDesktopControlRequested))}
                     />
                   </div>
                 </div>
@@ -3347,7 +3354,24 @@ export default function App() {
                     chatOnlyMemory={teamChatOnlyMemory}
                     onChatOnlyMemoryChange={setTeamChatOnlyMemory}
                     globalMemoryEnabled={state?.settings.memory_enabled ?? true}
+                    providers={state?.providers || []}
                     agents={regularAgents}
+                    rosterLocked={Boolean(activeId)}
+                    onSaveAgentConfig={saveAgentModelConfig}
+                    screenSessionControl={screenSession.capabilities?.desktop_control ? (
+                      <ScreenSessionControl
+                        controller={screenSession}
+                        canShare={screenAgentsSupportImages}
+                        disabled={activeBusy}
+                        showSessionButton={false}
+                        toggleOnly
+                        controlId="team-chat-settings-screen-control"
+                        teamMode
+                        desktopControlRequested={normalChatDesktopControlRequested}
+                        onDesktopControlRequestedChange={setNormalChatDesktopControlRequested}
+                      />
+                    ) : undefined}
+                    screenControlId="team-chat-settings-screen-control"
                     onOpenAgent={openAgentChat}
                     selectedAgentIds={teamIds}
                     onToggleAgent={(id) => {
@@ -3375,7 +3399,23 @@ export default function App() {
                     onTitleChange={setChatSettingsTitle}
                     agentId={agentId}
                     agents={agents}
+                    providers={state?.providers || []}
+                    allowAgentSelection={!activeId && !isDirectAgentChat}
                     onAgentChange={chooseAgent}
+                    onSaveAgentConfig={saveAgentModelConfig}
+                    screenSessionControl={screenSession.capabilities?.desktop_control ? (
+                      <ScreenSessionControl
+                        controller={screenSession}
+                        canShare={screenAgentsSupportImages}
+                        disabled={activeBusy}
+                        showSessionButton={false}
+                        toggleOnly
+                        controlId="chat-settings-screen-control"
+                        desktopControlRequested={normalChatDesktopControlRequested}
+                        onDesktopControlRequestedChange={setNormalChatDesktopControlRequested}
+                      />
+                    ) : undefined}
+                    screenControlId="chat-settings-screen-control"
                     instructions={chatSettingsInstructions}
                     onInstructionsChange={setChatSettingsInstructions}
                     workspace={chatSettingsWorkspace}
@@ -3553,6 +3593,11 @@ const MessageHistory = memo(function MessageHistory({
   messages,
   agents,
   profileImage,
+  pendingApprovals,
+  answeringApprovals,
+  secondApprovalId,
+  approvalClock,
+  onDecideApproval,
   onOpenAgent,
   onOpenSkill,
   onDeleteMessage,
@@ -3560,6 +3605,11 @@ const MessageHistory = memo(function MessageHistory({
   messages: Message[];
   agents: Agent[];
   profileImage?: string | null;
+  pendingApprovals: McpApprovalRequest[];
+  answeringApprovals: string[];
+  secondApprovalId: string | null;
+  approvalClock: number;
+  onDecideApproval: (request: McpApprovalRequest, approved: boolean, allowForTask?: boolean, confirmed?: boolean) => Promise<void>;
   onOpenAgent: (agent: Agent) => void;
   onOpenSkill: (skillId: string) => void;
   onDeleteMessage: (messageId: string) => Promise<void>;
@@ -3628,6 +3678,11 @@ const MessageHistory = memo(function MessageHistory({
             m={item.message}
             agents={agents}
             profileImage={profileImage}
+            pendingApprovals={pendingApprovals}
+            answeringApprovals={answeringApprovals}
+            secondApprovalId={secondApprovalId}
+            approvalClock={approvalClock}
+            onDecideApproval={onDecideApproval}
             onOpenAgent={onOpenAgent}
             onOpenSkill={onOpenSkill}
             showReasoning={agents.find((agent) => agent.id === metaOf(item.message)?.agent_id)?.show_reasoning ?? false}
@@ -3639,6 +3694,11 @@ const MessageHistory = memo(function MessageHistory({
             m={item.messages[0]}
             agents={agents}
             profileImage={profileImage}
+            pendingApprovals={pendingApprovals}
+            answeringApprovals={answeringApprovals}
+            secondApprovalId={secondApprovalId}
+            approvalClock={approvalClock}
+            onDecideApproval={onDecideApproval}
             onOpenAgent={onOpenAgent}
             onOpenSkill={onOpenSkill}
             showReasoning={agents.find((agent) => agent.id === metaOf(item.messages[0])?.agent_id)?.show_reasoning ?? false}
@@ -3698,6 +3758,144 @@ const MessageHistory = memo(function MessageHistory({
   );
 });
 
+function McpApprovalBroadcast({
+  approval,
+  pendingApprovals,
+  answeringApprovals,
+  secondApprovalId,
+  approvalClock,
+  onDecideApproval,
+}: {
+  approval: McpApprovalRequest;
+  pendingApprovals: McpApprovalRequest[];
+  answeringApprovals: string[];
+  secondApprovalId: string | null;
+  approvalClock: number;
+  onDecideApproval: (request: McpApprovalRequest, approved: boolean, allowForTask?: boolean, confirmed?: boolean) => Promise<void>;
+}) {
+  const liveRequest = pendingApprovals.find((item) => item.approval_id === approval.approval_id);
+  const request = liveRequest ?? approval;
+  const status = approval.status ?? "pending";
+  const isPending = status === "pending" && Boolean(liveRequest);
+  const secondStep = Boolean(request.requires_second_approval
+    && (request.first_approval_received || secondApprovalId === request.approval_id));
+  const isLocalReplyGrant = Boolean(request.task_approval_label
+    && request.tool_name.startsWith("loom_local_")
+    && !request.requires_second_approval);
+  const secondsLeft = Math.max(0, Math.ceil((request.expires_at_ms - approvalClock) / 1000));
+  const isAnswering = answeringApprovals.includes(request.approval_id);
+  const expired = secondsLeft === 0 && isPending;
+  const description = request.tool_description?.trim() ?? "";
+  const compactDescription = description.length > 180
+    ? `${description.slice(0, 177).trimEnd()}…`
+    : description;
+  const dangerReason = request.danger_reason?.trim() ?? "";
+  const compactDangerReason = dangerReason.length > 120
+    ? `${dangerReason.slice(0, 117).trimEnd()}…`
+    : dangerReason;
+  const statusLabel = status === "approved"
+    ? (approval.allow_for_task ? "Allowed for this reply" : "Approved")
+    : status === "denied" ? "Denied"
+      : status === "expired" ? "Expired"
+        : status === "cancelled" ? "Cancelled"
+          : secondStep ? "Second approval needed"
+            : expired ? "Expired"
+              : isPending ? "Approval needed" : "Waiting for decision";
+
+  return (
+    <div
+      role="group"
+      aria-label={`Tool approval: ${statusLabel}`}
+      data-interaction-component="mcp-approval-broadcast"
+      className="loom-message-row mb-6 min-w-0 pr-8 text-xs text-muted-foreground"
+    >
+      <section className="ml-[50px] w-[min(86%,64rem)] min-w-0 rounded-xl border border-border/70 bg-muted/20 px-3 py-2.5 text-foreground shadow-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant={status === "denied" || status === "expired" ? "destructive" : "secondary"}>
+            {statusLabel}
+          </Badge>
+          <span className="min-w-0 font-medium">
+            {request.agent_name} {isPending ? "wants to use" : "requested"}{" "}
+            <code className="break-all text-xs">{request.tool_name}</code>
+          </span>
+          {isPending && pendingApprovals.length > 1 && (
+            <span className="text-muted-foreground">{pendingApprovals.length} waiting</span>
+          )}
+        </div>
+        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+          {request.requires_second_approval
+            ? secondStep
+              ? "Confirm the action again to continue."
+              : "This action needs two approvals."
+            : compactDangerReason
+              ? compactDangerReason
+              : request.read_only
+                ? "Read only."
+                : ["loom_local_write_file", "loom_local_run_command"].includes(request.tool_name)
+                  ? "Local file or command action."
+                  : "May change app data."}
+          {!request.requires_second_approval && (isLocalReplyGrant
+            ? " This approval covers routine Local Access for this reply."
+            : request.task_approval_label
+              ? ` Allow once or for this reply.`
+              : " Applies to this call only.")}
+          {!liveRequest && status === "pending" && " No longer waiting."}
+        </p>
+        {compactDescription && (
+          <p className="mt-2 text-xs leading-relaxed text-muted-foreground" title={description.length > 180 ? description : undefined}>
+            {compactDescription}
+          </p>
+        )}
+        {Object.keys(request.arguments ?? {}).length > 0 ? (
+          <div className="mt-2">
+            <div className="mb-1 text-xs font-medium text-muted-foreground">Parameters</div>
+            <pre className="max-h-32 overflow-auto rounded-md bg-background/70 px-2.5 py-2 text-xs whitespace-pre-wrap break-words">
+              {JSON.stringify(request.arguments, null, 2)}
+            </pre>
+          </div>
+        ) : null}
+        {isPending && (
+          <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-border/60 pt-3">
+            <span className="mr-auto text-xs text-muted-foreground">
+              {expired ? "Request expired" : `Expires in ${formatMcpApprovalCountdown(secondsLeft)}`}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isAnswering || expired}
+              onClick={() => void onDecideApproval(request, false)}
+            >
+              Deny
+            </Button>
+            {request.task_approval_label && !request.requires_second_approval && !isLocalReplyGrant && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isAnswering || expired}
+                onClick={() => void onDecideApproval(request, true, true)}
+              >
+                Allow for this reply
+              </Button>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              className="min-w-36 justify-center"
+              disabled={isAnswering || expired}
+              onClick={() => void onDecideApproval(request, true, isLocalReplyGrant, secondStep)}
+            >
+              {isAnswering && <Loader2 className="animate-spin" />}
+              {secondStep ? "Confirm action" : isLocalReplyGrant ? "Allow for this reply" : "Allow once"}
+            </Button>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
 function TeamReplyGroupView({
   messages,
   agents,
@@ -3744,6 +3942,7 @@ function TeamReplyGroupView({
                   reasoning={meta?.reasoning}
                   showReasoning={showReasoning}
                   responseTimeMs={meta?.response_time_ms}
+                  toolActivities={meta?.tool_activities}
                 />
               </div>
               <div className="flex min-w-0 items-end gap-3">
@@ -3795,6 +3994,11 @@ function MessageRow({
   showReasoning,
   agents,
   profileImage,
+  pendingApprovals,
+  answeringApprovals,
+  secondApprovalId,
+  approvalClock,
+  onDecideApproval,
   onOpenAgent,
   onOpenSkill,
 }: {
@@ -3803,10 +4007,28 @@ function MessageRow({
   showReasoning: boolean;
   agents: Agent[];
   profileImage?: string | null;
+  pendingApprovals: McpApprovalRequest[];
+  answeringApprovals: string[];
+  secondApprovalId: string | null;
+  approvalClock: number;
+  onDecideApproval: (request: McpApprovalRequest, approved: boolean, allowForTask?: boolean, confirmed?: boolean) => Promise<void>;
   onOpenAgent: (agent: Agent) => void;
   onOpenSkill: (skillId: string) => void;
 }) {
   const meta = useMemo(() => metaOf(m), [m.meta]);
+
+  if (m.role === "system" && meta?.mcp_approval) {
+    return (
+      <McpApprovalBroadcast
+        approval={meta.mcp_approval as McpApprovalRequest}
+        pendingApprovals={pendingApprovals}
+        answeringApprovals={answeringApprovals}
+        secondApprovalId={secondApprovalId}
+        approvalClock={approvalClock}
+        onDecideApproval={onDecideApproval}
+      />
+    );
+  }
 
   if (m.role === "user") {
     const display = meta?.display ?? m.content;
@@ -3822,9 +4044,12 @@ function MessageRow({
       meta?.assignment_skill_id === TEAM_ROUTING_SKILL_ID
         ? meta.assignment_skill_id
         : TEAM_ROUTING_SKILL_ID;
+    const failureReason = typeof meta?.failure_reason === "string" ? meta.failure_reason : "";
+    const isNoReply = !failureReason || /did not receive a reply|no reply/i.test(failureReason);
+    const hasStatusBroadcast = Boolean(meta?.failed);
     return (
       <>
-        <div className={`loom-message-row group flex items-end justify-end gap-2 pr-8 ${assignedAgents.length > 0 ? "mb-2" : "mb-6"}`} data-loom-message>
+        <div className={`loom-message-row group flex items-end justify-end gap-2 pr-8 ${assignedAgents.length > 0 || hasStatusBroadcast ? "mb-2" : "mb-6"}`} data-loom-message>
           <div className="mb-0.5 flex shrink-0 justify-end opacity-0 group-hover:opacity-100 focus-within:opacity-100">
             <Button
               variant="ghost"
@@ -3856,20 +4081,6 @@ function MessageRow({
                   {display}
                 </BubbleContent>
               </Bubble>
-              {meta?.failed && (
-                <Badge
-                  variant="outline"
-                  className="mb-1 shrink-0 text-xs"
-                  title="This attempt received no reply and is ignored by later model context."
-                >
-                  {meta.failure_reason ? "Not sent" : "No reply"}
-                </Badge>
-              )}
-              {meta?.failure_reason && (
-                <span className="max-w-[min(72vw,32rem)] text-right text-xs text-destructive" role="status">
-                  {String(meta.failure_reason)}
-                </span>
-              )}
             </div>
           </div>
           <Avatar aria-label="You">
@@ -3879,6 +4090,21 @@ function MessageRow({
             </AvatarFallback>
           </Avatar>
         </div>
+        {hasStatusBroadcast && (
+          <div
+            role="status"
+            aria-label={isNoReply ? "No reply" : "Request failed"}
+            data-interaction-component="message-status-broadcast"
+            className="mb-2 flex w-full min-w-0 items-center justify-center gap-3 text-xs text-destructive"
+          >
+            <span aria-hidden="true" className="h-px min-w-3 flex-1 bg-destructive/20" />
+            <div className="flex min-w-0 max-w-[min(90%,42rem)] flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-full border border-destructive/25 bg-destructive/5 px-3 py-1 text-center">
+              <span className="shrink-0 font-medium">{isNoReply ? "No reply" : "Request failed"}</span>
+              {failureReason && <span className="break-words">{failureReason}</span>}
+            </div>
+            <span aria-hidden="true" className="h-px min-w-3 flex-1 bg-destructive/20" />
+          </div>
+        )}
         {assignedAgents.length > 0 && (
           <div
             role="status"
@@ -3955,6 +4181,7 @@ function MessageRow({
           reasoning={meta?.reasoning}
           showReasoning={showReasoning}
           responseTimeMs={meta?.response_time_ms}
+          toolActivities={meta?.tool_activities}
         />
       </div>
       <div className="flex min-w-0 items-end gap-3">

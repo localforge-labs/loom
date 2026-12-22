@@ -511,10 +511,11 @@ export default function AccountPage({
                       <div className="min-w-0 space-y-4">
                         <div className="space-y-2">
                           <Label htmlFor="profile-name">Display name</Label>
-                          <InputGroup>
-                            <InputGroupAddon><UserRound /></InputGroupAddon>
+                          <InputGroup className="h-7">
+                            <InputGroupAddon className="h-7"><UserRound /></InputGroupAddon>
                             <InputGroupInput
                               id="profile-name"
+                              className="h-7 text-sm"
                               value={displayName}
                               onChange={(event) => setDisplayName(event.target.value)}
                               placeholder="What should Loom call you?"

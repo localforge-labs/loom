@@ -193,7 +193,7 @@ export default function AgentChatSettingsDrawer({
           <div className="min-w-0 space-y-1">
             <Label htmlFor="agent-supports-images">Model accepts image input</Label>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              Allows this Agent to receive a screen frame with a message. Enable only when its configured model supports images.
+              Allows this Agent to receive attached images and screen frames. Enable only when its configured model supports images.
             </p>
           </div>
           <Switch

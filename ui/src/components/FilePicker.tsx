@@ -149,6 +149,12 @@ export default function FilePicker({
           />
         </div>
 
+        {mode === "attach" && (
+          <p className="border-b border-border px-4 py-2 text-xs text-muted-foreground">
+            Images, text files, PDF, Word (.docx), Excel (.xlsx), and PowerPoint (.pptx) are supported. Up to 8 files, 2 MB each.
+          </p>
+        )}
+
         <div className="min-h-0 flex-1 overflow-y-auto p-2">
           {loading && (
             <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">

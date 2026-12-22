@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { emit } from "@tauri-apps/api/event";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -37,11 +39,12 @@ import {
   Trash2,
   Unplug,
   Upload,
+  UserRound,
   UsersRound,
   type LucideIcon,
 } from "@/components/ui/icons";
 import { Switch } from "@/components/ui/switch";
-import { Agent, api, ExternalIntegrationName, ExternalIntegrationSearch, ExternalIntegrationStatus, GitHubRepo, IntegrationStatus, SkillSummary } from "../api";
+import { Agent, api, ExternalIntegrationName, ExternalIntegrationSearch, ExternalIntegrationStatus, GitHubDevice, GitHubRepo, IntegrationAccountProfile, IntegrationOAuthAccount, IntegrationStatus, SkillSummary } from "../api";
 import AgentAvatar from "./AgentAvatar";
 import AgentAvatarPicker from "./AgentAvatarPicker";
 import DirectoryItemCard from "./DirectoryItemCard";
@@ -65,11 +68,19 @@ const EXTERNAL_INTEGRATIONS: Record<ExternalIntegrationName, {
   helpUrl: string;
   helpLabel: string;
   needsJiraDetails?: boolean;
+  needsAsanaWorkspace?: boolean;
+  supportsOAuth?: boolean;
+  oauthClientSetup?: boolean;
+  oauthMetadataSetup?: boolean;
+  supportsToken?: boolean;
+  searchSupported?: boolean;
+  searchPlaceholder?: string;
 }> = {
   notion: {
     name: "Notion",
-    summary: "Find pages in a workspace shared with your Notion integration.",
-    permissions: "Create an internal integration with read content access, then share the pages or parent pages you want Loom to search. Loom only searches and reads matching page details.",
+    summary: "Find and update pages in a workspace shared with your Notion integration.",
+    permissions: "Link your Notion account with its hosted MCP service, or use an internal integration token for the local search and action APIs. Share the pages or parent pages Loom should access. Agent changes require approval in Loom.",
+    supportsOAuth: true,
     tokenLabel: "Internal integration secret",
     placeholder: "ntn_… or secret_…",
     helpUrl: "https://www.notion.so/profile/integrations",
@@ -78,7 +89,8 @@ const EXTERNAL_INTEGRATIONS: Record<ExternalIntegrationName, {
   linear: {
     name: "Linear",
     summary: "Search issues and use Linear's provider MCP tools from your Agents.",
-    permissions: "Create a Linear API key for your account. Loom uses it for issue search and to discover tools from Linear's official MCP server. The key inherits your account permissions; Loom asks before any remote change.",
+    permissions: "Link your Linear account with its hosted MCP service, or use a Linear API key. The connection inherits your account permissions; Loom asks before any remote change.",
+    supportsOAuth: true,
     tokenLabel: "Linear API key",
     placeholder: "lin_api_…",
     helpUrl: "https://linear.app/settings/api",
@@ -86,17 +98,20 @@ const EXTERNAL_INTEGRATIONS: Record<ExternalIntegrationName, {
   },
   slack: {
     name: "Slack",
-    summary: "Search messages available to your Slack account.",
-    permissions: "Use a Slack user token with the search:read scope. Loom searches messages only; message visibility follows your Slack account and workspace policies.",
+    summary: "Search messages and send, edit, or delete messages available to your Slack app.",
+    permissions: "Link your Slack account through its hosted MCP service or use a Slack token. Message access and changes follow your app, account, channel membership, and workspace policies. Agent changes require approval in Loom.",
+    supportsOAuth: true,
+    oauthClientSetup: true,
     tokenLabel: "Slack user token",
     placeholder: "xoxp-…",
-    helpUrl: "https://api.slack.com/apps",
-    helpLabel: "Manage Slack apps and tokens",
+    helpUrl: "https://docs.slack.dev/ai/slack-mcp-server/connect-to-harnesses/",
+    helpLabel: "Set up Slack MCP OAuth",
   },
   gitlab: {
     name: "GitLab",
-    summary: "Search issues across projects available to your GitLab account.",
-    permissions: "Create a GitLab personal access token with read_api and read_user scopes. Loom uses it to verify your account and search issues; it does not write to GitLab.",
+    summary: "Search, create, edit, close, reopen, and delete issues in projects available to your GitLab account.",
+    permissions: "Link your GitLab account with its hosted MCP service, or use a personal access token with api and read_user scopes. Loom exposes allowlisted issue actions, and every Agent change requires approval.",
+    supportsOAuth: true,
     tokenLabel: "GitLab personal access token",
     placeholder: "glpat-…",
     helpUrl: "https://gitlab.com/-/user_settings/personal_access_tokens",
@@ -104,13 +119,71 @@ const EXTERNAL_INTEGRATIONS: Record<ExternalIntegrationName, {
   },
   jira: {
     name: "Jira",
-    summary: "Search issues in your Jira Cloud site.",
-    permissions: "Create an Atlassian API token. Connect with the Atlassian account email and Jira Cloud site associated with it. Loom uses Jira's read-only issue search API; it does not create or change issues.",
+    summary: "Search, create, edit, transition, and delete issues in your Jira Cloud site.",
+    permissions: "Link your Atlassian account with its hosted MCP service, or connect with an API token, account email, and Jira Cloud site. Your Jira permissions determine which changes are allowed; Agent changes require approval in Loom.",
+    supportsOAuth: true,
     tokenLabel: "Atlassian API token",
     placeholder: "Paste your API token",
     helpUrl: "https://id.atlassian.com/manage-profile/security/api-tokens",
     helpLabel: "Manage Atlassian API tokens",
     needsJiraDetails: true,
+  },
+  asana: {
+    name: "Asana",
+    summary: "Search, create, edit, complete, reopen, and delete tasks in an Asana workspace you can access.",
+    permissions: "Link your Asana account through its hosted MCP service or use a personal access token. Loom can only make changes your Asana account is allowed to make, and asks before every Agent change. Asana's task-search endpoint may require a premium workspace.",
+    supportsOAuth: true,
+    oauthClientSetup: true,
+    tokenLabel: "Asana personal access token",
+    placeholder: "Paste your personal access token",
+    helpUrl: "https://developers.asana.com/docs/connecting-mcp-clients-to-asanas-v2-server",
+    helpLabel: "Set up Asana MCP OAuth",
+    needsAsanaWorkspace: true,
+  },
+  todoist: {
+    name: "Todoist",
+    summary: "Find, create, edit, complete, reopen, and delete tasks using Todoist's API.",
+    permissions: "Link your Todoist account with its hosted MCP service, or use a Todoist API token. Loom uses filters such as today, overdue, or priority 1. Every Agent change requires approval in Loom.",
+    supportsOAuth: true,
+    tokenLabel: "Todoist API token",
+    placeholder: "Paste your API token",
+    helpUrl: "https://developer.todoist.com/api/v1/",
+    helpLabel: "View Todoist API guide",
+    searchPlaceholder: "today, overdue, priority 1…",
+  },
+  render: {
+    name: "Render",
+    summary: "Use Render's official MCP tools to inspect and manage your services, deploys, and infrastructure.",
+    permissions: "Connect a Render API key. Loom uses Render's official MCP server with the key's workspace permissions; remote changes still require your approval in chat.",
+    tokenLabel: "Render API key",
+    placeholder: "rnd_…",
+    helpUrl: "https://render.com/docs/api-keys",
+    helpLabel: "Manage Render API keys",
+    searchSupported: false,
+  },
+  cloudflare: {
+    name: "Cloudflare",
+    summary: "Use Cloudflare's official MCP tools for your account and infrastructure.",
+    permissions: "Link your Cloudflare account through its hosted MCP service, or use an API token with only the permissions you need. Loom asks before remote changes.",
+    supportsOAuth: true,
+    tokenLabel: "Cloudflare API token",
+    placeholder: "Paste an API token",
+    helpUrl: "https://developers.cloudflare.com/agents/model-context-protocol/cloudflare/servers-for-cloudflare/",
+    helpLabel: "Cloudflare MCP connection guide",
+    searchSupported: false,
+  },
+  vercel: {
+    name: "Vercel",
+    summary: "Use Vercel's official MCP tools for projects, deployments, and account resources.",
+    permissions: "Link your Vercel account with OAuth. Vercel requires Loom's public HTTPS Client ID Metadata Document URL, which you provide below; the document must list Loom's callback URL. Loom asks before remote changes.",
+    supportsOAuth: true,
+    supportsToken: false,
+    oauthMetadataSetup: true,
+    searchSupported: false,
+    tokenLabel: "Vercel API token",
+    placeholder: "API token connection is not supported",
+    helpUrl: "https://vercel.com/docs/agent-resources/vercel-mcp",
+    helpLabel: "Vercel MCP connection guide",
   },
 };
 
@@ -120,6 +193,11 @@ const EXTERNAL_INTEGRATION_ICON_TONES: Record<ExternalIntegrationName, string> =
   slack: "bg-white text-[#611f69] dark:bg-white",
   gitlab: "bg-[#fc6d26] text-white",
   jira: "bg-[#1868db] text-white",
+  asana: "bg-[#f06a6a] text-white",
+  todoist: "bg-[#e44332] text-white",
+  render: "bg-white text-neutral-950 dark:bg-neutral-100 dark:text-neutral-950",
+  cloudflare: "bg-[#f48120] text-white",
+  vercel: "bg-neutral-950 text-white dark:bg-white dark:text-neutral-950",
 };
 
 function ExternalIntegrationIcon({ service, className = "size-11" }: { service: ExternalIntegrationName; className?: string }) {
@@ -139,6 +217,11 @@ function ExternalIntegrationMark({ service }: { service: ExternalIntegrationName
       {service === "slack" && <path fill="currentColor" d="M5.042 15.165a2.528 2.528 0 0 1-2.52 2.523A2.528 2.528 0 0 1 0 15.165a2.527 2.527 0 0 1 2.522-2.52h2.52v2.52zM6.313 15.165a2.527 2.527 0 0 1 2.521-2.52 2.527 2.527 0 0 1 2.521 2.52v6.313A2.528 2.528 0 0 1 8.834 24a2.528 2.528 0 0 1-2.521-2.522v-6.313zM8.834 5.042a2.528 2.528 0 0 1-2.521-2.52A2.528 2.528 0 0 1 8.834 0a2.528 2.528 0 0 1 2.521 2.522v2.52H8.834zM8.834 6.313a2.528 2.528 0 0 1 2.521 2.521 2.528 2.528 0 0 1-2.521 2.521H2.522A2.528 2.528 0 0 1 0 8.834a2.528 2.528 0 0 1 2.522-2.521h6.312zM18.956 8.834a2.528 2.528 0 0 1 2.522-2.521A2.528 2.528 0 0 1 24 8.834a2.528 2.528 0 0 1-2.522 2.521h-2.522V8.834zM17.688 8.834a2.528 2.528 0 0 1-2.523 2.521 2.527 2.527 0 0 1-2.52-2.521V2.522A2.527 2.527 0 0 1 15.165 0a2.528 2.528 0 0 1 2.523 2.522v6.312zM15.165 18.956a2.528 2.528 0 0 1 2.523 2.522A2.528 2.528 0 0 1 15.165 24a2.527 2.527 0 0 1-2.52-2.522v-2.522h2.52zM15.165 17.688a2.527 2.527 0 0 1-2.52-2.523 2.526 2.526 0 0 1 2.52-2.52h6.313A2.527 2.527 0 0 1 24 15.165a2.528 2.528 0 0 1-2.522 2.523h-6.313z" />}
       {service === "gitlab" && <path fill="currentColor" d="M23.955 13.587 22.5 9.16 19.616.283a.75.75 0 0 0-1.426 0l-2.884 8.877H8.694L5.81.283a.75.75 0 0 0-1.426 0L1.5 9.16.045 13.587a1.5 1.5 0 0 0 .543 1.677l11.04 8.023a.75.75 0 0 0 .874 0l11.04-8.023a1.5 1.5 0 0 0 .543-1.677Z" />}
       {service === "jira" && <><path fill="currentColor" d="M11.53 2.08 2.14 11.47a1.82 1.82 0 0 0 0 2.57l8.39 8.39a1.82 1.82 0 0 0 2.57 0l8.39-8.39a1.82 1.82 0 0 0 0-2.57l-8.39-9.39a1.11 1.11 0 0 0-1.57 0Z"/><path fill="#fff" d="m12 7.1 4.9 4.9-4.9 4.9L7.1 12 12 7.1Z"/></>}
+      {service === "asana" && <><circle cx="12" cy="5.5" r="4" fill="currentColor"/><circle cx="5.5" cy="17.5" r="4" fill="currentColor"/><circle cx="18.5" cy="17.5" r="4" fill="currentColor"/></>}
+      {service === "todoist" && <g fill="currentColor"><circle cx="5" cy="6.5" r="1.4" /><rect x="9" y="5.5" width="10" height="2" rx="1" /><circle cx="5" cy="12" r="1.4" /><rect x="9" y="11" width="10" height="2" rx="1" /><circle cx="5" cy="17.5" r="1.4" /><rect x="9" y="16.5" width="10" height="2" rx="1" /></g>}
+      {service === "render" && <><path fill="currentColor" d="M5 3h8.2c4.4 0 7 2.4 7 6.1 0 2.7-1.5 4.8-4.2 5.7L20.3 21h-5.5l-3.8-5.6H9.7V21H5V3Zm4.7 4v4.5h3.2c1.6 0 2.5-.8 2.5-2.3 0-1.4-.9-2.2-2.5-2.2H9.7Z" /></>}
+      {service === "cloudflare" && <><path fill="currentColor" d="M7.2 18.3h10.5c2.4 0 4.3-1.7 4.3-4 0-2.1-1.7-3.8-3.9-4-.7-3.3-3.5-5.6-6.8-5.6-3.2 0-5.8 2.1-6.7 5.1C2.5 10 1 11.7 1 13.8c0 2.5 2.3 4.5 5.2 4.5h1Z" /></>}
+      {service === "vercel" && <><path fill="currentColor" d="M12 2 23 21H1L12 2Z" /></>}
     </svg>
   );
 }
@@ -168,6 +251,18 @@ function toIntegrationResults(service: ExternalIntegrationName, response: Extern
     subtitle: [item.references?.full, item.state, item.author?.name].filter(Boolean).join(" · ") || "GitLab issue",
     url: item.web_url,
   }));
+  if (service === "asana") return (response.asana_tasks || []).map((item) => ({
+    id: item.gid || item.permalink_url || item.name || "asana-task",
+    title: item.name || "Untitled task",
+    subtitle: [item.completed ? "Completed" : "Open", item.assignee, item.due_on && `Due ${item.due_on}`, item.projects?.join(", ")].filter(Boolean).join(" · ") || "Asana task",
+    url: item.permalink_url,
+  }));
+  if (service === "todoist") return (response.todoist_tasks || []).map((item) => ({
+    id: item.id || item.url || item.content || "todoist-task",
+    title: item.content || "Untitled task",
+    subtitle: [item.due?.string || item.due?.date, item.priority && `Priority ${item.priority}`].filter(Boolean).join(" · ") || item.description || "Todoist task",
+    url: item.url,
+  }));
   return (response.messages || []).map((item) => ({
     id: item.ts || item.permalink || item.text || "slack-message",
     title: item.text || "Slack message",
@@ -176,23 +271,116 @@ function toIntegrationResults(service: ExternalIntegrationName, response: Extern
   }));
 }
 
+function IntegrationAccountCard({
+  provider,
+  account,
+  profile,
+  connectionMethod,
+}: {
+  provider: string;
+  account: string | null;
+  profile?: IntegrationAccountProfile | null;
+  connectionMethod?: "oauth" | "token" | "none";
+}) {
+  const displayName = profile?.name?.trim() || account?.trim() || `${provider} account`;
+  const initials = displayName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toLocaleUpperCase())
+    .join("");
+  const hasProviderIdentity = Boolean(profile?.name || profile?.email || profile?.avatar_url || profile?.id);
+  const accountId = provider === "Linear" ? profile?.workspace_id : profile?.id;
+  const accountIdLabel = provider === "Linear" && profile?.workspace_id ? "Workspace ID" : "Account ID";
+
+  return (
+    <div className="flex min-w-0 items-center gap-3 rounded-xl border border-border/60 bg-muted/20 p-3">
+      <Avatar size="lg" className="border border-border/60">
+        <AvatarImage src={profile?.avatar_url || undefined} alt={`${displayName} profile photo`} />
+        <AvatarFallback>{initials || <UserRound className="size-5" />}</AvatarFallback>
+      </Avatar>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <p className="truncate text-sm font-medium">{displayName}</p>
+          <Badge variant="outline" className="text-[10px]">
+            {connectionMethod === "oauth" ? "Hosted account" : "API token"}
+          </Badge>
+        </div>
+        {profile?.email && <p className="mt-0.5 truncate text-xs text-muted-foreground">{profile.email}</p>}
+        {account && account.trim() !== displayName && <p className="mt-0.5 truncate text-xs text-muted-foreground">{account}</p>}
+        {accountId && <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{accountIdLabel} · {accountId}</p>}
+        {!profile?.email && !profile?.avatar_url && connectionMethod === "token" && (
+          <p className="mt-1 text-xs text-muted-foreground">
+            {hasProviderIdentity
+              ? "Email or photo details are unavailable for this connection."
+              : "No profile details were returned for this API token."}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function ExternalIntegrationDetail({ service }: { service: ExternalIntegrationName }) {
   const definition = EXTERNAL_INTEGRATIONS[service];
   const [status, setStatus] = useState<ExternalIntegrationStatus | null>(null);
+  const [oauthAccounts, setOauthAccounts] = useState<IntegrationOAuthAccount[]>([]);
+  const [oauthAccountError, setOauthAccountError] = useState("");
   const [token, setToken] = useState("");
   const [jiraEmail, setJiraEmail] = useState("");
   const [jiraSite, setJiraSite] = useState("");
+  const [asanaWorkspace, setAsanaWorkspace] = useState("");
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<ReturnType<typeof toIntegrationResults>>([]);
   const [hasSearched, setHasSearched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [oauthBusy, setOauthBusy] = useState(false);
+  const [oauthAttemptId, setOauthAttemptId] = useState("");
+  const [oauthSecondsLeft, setOauthSecondsLeft] = useState(0);
+  const [oauthNote, setOauthNote] = useState("");
+  const [oauthClientId, setOauthClientId] = useState("");
+  const [oauthClientSecret, setOauthClientSecret] = useState("");
+  const [oauthMetadataUrl, setOauthMetadataUrl] = useState("");
+  const [oauthRedirectUri, setOauthRedirectUri] = useState("");
+  const [oauthClientConfigured, setOauthClientConfigured] = useState(false);
+  const [oauthClientSaving, setOauthClientSaving] = useState(false);
+  const [showLinearAddAccountGuide, setShowLinearAddAccountGuide] = useState(false);
+  const oauthCancelled = useRef(false);
+  const oauthAttemptIdRef = useRef("");
+  const hasOAuthAccount = oauthAccounts.length > 0 || status?.connection_method === "oauth";
 
   const refresh = async () => {
     setLoading(true);
     try {
-      setStatus(await api.externalIntegrationStatus(service));
+      const nextStatus = await api.externalIntegrationStatus(service);
+      setStatus(nextStatus);
+      if (definition.supportsOAuth) {
+        try {
+          const accountResponse = await api.integrationOAuthAccounts(service);
+          setOauthAccounts(accountResponse.accounts);
+          setOauthAccountError("");
+        } catch {
+          setOauthAccounts([]);
+          setOauthAccountError("Loom could not load the linked account list. You can still connect another account.");
+        }
+      } else {
+        setOauthAccounts([]);
+        setOauthAccountError("");
+      }
+      if (definition.oauthClientSetup || definition.oauthMetadataSetup) {
+        const clientConfig = await api.integrationOAuthClientConfig(service);
+        setOauthClientId(clientConfig.client_id);
+        setOauthMetadataUrl(clientConfig.client_metadata_url || "");
+        setOauthRedirectUri(clientConfig.redirect_uri);
+        setOauthClientConfigured(clientConfig.configured);
+      } else {
+        setOauthClientId("");
+        setOauthMetadataUrl("");
+        setOauthRedirectUri("");
+        setOauthClientConfigured(false);
+      }
     } catch (cause: any) {
       setError(cause.message || `Could not load ${definition.name} status.`);
     } finally {
@@ -200,16 +388,151 @@ function ExternalIntegrationDetail({ service }: { service: ExternalIntegrationNa
     }
   };
 
-  useEffect(() => { void refresh(); }, [service]);
+  useEffect(() => {
+    setStatus(null);
+    setError("");
+    setOauthNote("");
+    setResults([]);
+    setHasSearched(false);
+    setToken("");
+    void refresh();
+    return () => {
+      oauthCancelled.current = true;
+      if (oauthAttemptIdRef.current) {
+        void api.cancelIntegrationOAuth(oauthAttemptIdRef.current).catch(() => undefined);
+      }
+    };
+  }, [service]);
+
+  const connectWithOAuth = async (addAccount = false) => {
+    if (!definition.supportsOAuth || oauthBusy || busy || ((definition.oauthClientSetup || definition.oauthMetadataSetup) && !oauthClientConfigured)) return;
+    const nativeWindow = isTauri();
+    const browserWindow = nativeWindow ? null : window.open("about:blank", "_blank");
+    let attemptId = "";
+    oauthCancelled.current = false;
+    setOauthBusy(true);
+    setError("");
+    setOauthNote("Opening the service sign-in page…");
+    try {
+      const attempt = await api.startIntegrationOAuth(service, addAccount);
+      attemptId = attempt.id;
+      oauthAttemptIdRef.current = attempt.id;
+      setOauthAttemptId(attempt.id);
+      setOauthSecondsLeft(attempt.timeout_seconds);
+      if (nativeWindow) {
+        await invoke("open_external_url", { url: attempt.url });
+      } else if (browserWindow) {
+        browserWindow.location.href = attempt.url;
+      } else {
+        throw new Error(`The browser blocked the sign-in window.${definition.supportsToken !== false ? " You can connect with an API token below." : " Allow pop-ups for Loom and try again."}`);
+      }
+
+      setOauthNote(service === "linear" && addAccount
+        ? "Linear may reuse the current workspace session. Switch workspaces in Linear before continuing; Loom will reject a duplicate and keep existing links."
+        : "Complete sign-in in your browser. This request expires automatically.");
+      const deadline = Date.now() + attempt.timeout_seconds * 1000;
+      while (!oauthCancelled.current && Date.now() < deadline) {
+        await new Promise((resolve) => window.setTimeout(resolve, 1000));
+        if (oauthCancelled.current) break;
+        const result = await api.integrationOAuthStatus(attempt.id);
+        if (result.status === "connected") {
+          setOauthNote("Account linked.");
+          oauthAttemptIdRef.current = "";
+          setOauthAttemptId("");
+          await refresh();
+          return;
+        }
+        if (result.status === "failed" || result.status === "expired") {
+          throw new Error(result.message || `Service sign-in did not complete.${definition.supportsToken !== false ? " You can connect with an API token below." : " Try signing in again."}`);
+        }
+        setOauthSecondsLeft(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
+      }
+      if (oauthCancelled.current) return;
+      await api.cancelIntegrationOAuth(attempt.id).catch(() => undefined);
+      oauthAttemptIdRef.current = "";
+      throw new Error(`Service sign-in timed out.${definition.supportsToken !== false ? " You can connect with an API token below." : " Try signing in again."}`);
+    } catch (cause: any) {
+      if (browserWindow && !browserWindow.closed) browserWindow.close();
+      if (attemptId) await api.cancelIntegrationOAuth(attemptId).catch(() => undefined);
+      if (!oauthCancelled.current) {
+        const message = (typeof cause === "string" ? cause : cause?.message) || `Could not link ${definition.name}.`;
+        if (service === "linear" && addAccount) await refresh();
+        setError(message);
+        setOauthNote("");
+      }
+    } finally {
+      oauthAttemptIdRef.current = "";
+      setOauthAttemptId("");
+      setOauthBusy(false);
+    }
+  };
+
+  const startAccountLink = () => {
+    if (service === "linear" && hasOAuthAccount) {
+      setShowLinearAddAccountGuide(true);
+      return;
+    }
+    if ((definition.oauthClientSetup || definition.oauthMetadataSetup) && !oauthClientConfigured) {
+      const inputId = definition.oauthMetadataSetup
+        ? `${service}-oauth-metadata-url`
+        : `${service}-oauth-client-id`;
+      const setupInput = document.getElementById(inputId);
+      setOauthNote(`Complete the ${definition.name} browser sign-in setup above before linking an account.`);
+      setupInput?.scrollIntoView({ behavior: "smooth", block: "center" });
+      (setupInput as HTMLInputElement | null)?.focus({ preventScroll: true });
+      return;
+    }
+    void connectWithOAuth(hasOAuthAccount);
+  };
+
+  const cancelOAuth = async () => {
+    oauthCancelled.current = true;
+    const attemptId = oauthAttemptId;
+    oauthAttemptIdRef.current = "";
+    setOauthAttemptId("");
+    setOauthNote("Sign-in cancelled.");
+    if (attemptId) await api.cancelIntegrationOAuth(attemptId).catch(() => undefined);
+  };
+
+  const saveOAuthClient = async () => {
+    if (definition.oauthMetadataSetup && (!oauthMetadataUrl.trim() || oauthClientSaving)) return;
+    if (definition.oauthClientSetup && (!oauthClientId.trim() || !oauthClientSecret || oauthClientSaving)) return;
+    if (!definition.oauthClientSetup && !definition.oauthMetadataSetup) return;
+    setOauthClientSaving(true);
+    setError("");
+    try {
+      const saved = await api.saveIntegrationOAuthClientConfig(
+        service,
+        definition.oauthMetadataSetup ? "" : oauthClientId.trim(),
+        definition.oauthMetadataSetup ? "" : oauthClientSecret,
+        definition.oauthMetadataSetup ? oauthMetadataUrl.trim() : undefined,
+      );
+      setOauthClientId(saved.client_id);
+      setOauthMetadataUrl(saved.client_metadata_url || "");
+      setOauthRedirectUri(saved.redirect_uri);
+      setOauthClientConfigured(saved.configured);
+      setOauthClientSecret("");
+      setOauthNote(definition.oauthMetadataSetup
+        ? "Client metadata URL saved. Loom is ready to link this account."
+        : "OAuth app saved. Loom is ready to link this account.");
+    } catch (cause: any) {
+      setError(cause.message || `Could not save the ${definition.name} OAuth app.`);
+    } finally {
+      setOauthClientSaving(false);
+    }
+  };
 
   const connect = async () => {
     if (!token.trim() || busy) return;
     setBusy(true);
     setError("");
     try {
-      setStatus(await api.connectExternalIntegration(service, token.trim(), service === "jira"
+      const details = service === "jira"
         ? { email: jiraEmail.trim(), site: jiraSite.trim() }
-        : undefined));
+        : service === "asana"
+          ? { workspace_gid: asanaWorkspace.trim() }
+          : undefined;
+      setStatus(await api.connectExternalIntegration(service, token.trim(), details));
       setToken("");
       setResults([]);
       setHasSearched(false);
@@ -224,8 +547,12 @@ function ExternalIntegrationDetail({ service }: { service: ExternalIntegrationNa
     setBusy(true);
     setError("");
     try {
+      for (const account of oauthAccounts) {
+        await api.disconnectIntegrationOAuthAccount(service, account.id);
+      }
       await api.disconnectExternalIntegration(service);
       setStatus({ connected: false, account: null });
+      setOauthAccounts([]);
       setResults([]);
       setHasSearched(false);
     } catch (cause: any) {
@@ -252,36 +579,166 @@ function ExternalIntegrationDetail({ service }: { service: ExternalIntegrationNa
 
   return (
     <div className="space-y-5">
-      <div>
-        <div className="flex items-center gap-3">
-          <ExternalIntegrationIcon service={service} />
-          <h2 className="text-2xl font-semibold">{definition.name}</h2>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-3">
+            <ExternalIntegrationIcon service={service} />
+            <h2 className="text-2xl font-semibold">{definition.name}</h2>
+          </div>
+          <p className="mt-2 text-sm text-muted-foreground">{definition.summary}</p>
         </div>
-        <p className="mt-2 text-sm text-muted-foreground">{definition.summary}</p>
+        {status?.connected && !loading && (
+          <Button variant="outline" size="sm" className="shrink-0" onClick={() => void disconnect()} disabled={busy || oauthBusy}>
+            {busy ? <Loader2 className="animate-spin" /> : <Unplug />} Disconnect
+          </Button>
+        )}
       </div>
-      {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+      {error && <Alert variant="destructive"><AlertDescription>
+        {status?.connected && status.connection_method !== "oauth" && error.startsWith("Could not start OAuth linking:")
+          ? <>OAuth linking could not start, but your API-token connection remains active. {error}</>
+          : error}
+      </AlertDescription></Alert>}
       <Card size="sm">
         <CardHeader>
           <CardTitle>Access</CardTitle>
           <CardDescription>{definition.permissions}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          {definition.supportsOAuth && <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" onClick={startAccountLink} disabled={loading || busy || oauthBusy}>
+              {oauthBusy ? <Loader2 className="animate-spin" /> : <ExternalLink />}
+              {oauthBusy
+                ? `Waiting for ${definition.name}`
+                : (definition.oauthClientSetup || definition.oauthMetadataSetup) && !oauthClientConfigured
+                  ? `Set up ${definition.name} browser sign-in`
+                  : hasOAuthAccount
+                    ? `Connect another ${definition.name} account`
+                    : `Connect with ${definition.name}`}
+            </Button>
+            {hasOAuthAccount && <p className="text-xs text-muted-foreground">All linked accounts are available to every Agent. Remote changes still require your approval.</p>}
+            {oauthBusy && <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+              <span>{oauthNote} {oauthSecondsLeft > 0 ? `(${oauthSecondsLeft}s)` : ""}</span>
+              <Button type="button" variant="ghost" size="sm" onClick={() => void cancelOAuth()} disabled={!oauthAttemptId}>Cancel</Button>
+            </div>}
+            {!oauthBusy && oauthNote && <p className="text-xs text-muted-foreground">{oauthNote}</p>}
+          </div>}
+          {service === "render" && <div className="rounded-lg border border-border/60 bg-muted/20 p-3 text-xs text-muted-foreground" role="note">
+            Loom cannot start Render browser sign-in until Render approves a Loom OAuth client. Use a Render API key below; Loom stores it locally and sends it only to Render’s official MCP server.
+          </div>}
+          {definition.oauthMetadataSetup && <div className="space-y-3 rounded-xl border border-border/60 bg-muted/20 p-3">
+            <div>
+              <div className="text-sm font-medium">Vercel browser sign-in setup</div>
+              <p className="mt-1 text-xs text-muted-foreground">Vercel needs a public HTTPS Client ID Metadata Document hosted on a domain you control. Publish the JSON with Loom’s callback URL below, paste its URL here, and save it to enable browser sign-in. Loom stores only this public URL.</p>
+            </div>
+            <div className="space-y-2">
+              <label htmlFor={`${service}-oauth-metadata-url`} className="text-xs font-medium">Client ID Metadata Document URL</label>
+              <Input id={`${service}-oauth-metadata-url`} type="url" value={oauthMetadataUrl} onChange={(event) => setOauthMetadataUrl(event.target.value)} autoComplete="url" spellCheck={false} placeholder="https://your-domain.example/.well-known/oauth-client.json" disabled={oauthClientSaving || oauthBusy} />
+              <label htmlFor={`${service}-oauth-redirect`} className="text-xs font-medium">Callback URL to include in the document</label>
+              <Input id={`${service}-oauth-redirect`} value={oauthRedirectUri} readOnly className="font-mono text-xs" />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <a className="inline-flex items-center gap-1 text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground" href={definition.helpUrl} target="_blank" rel="noreferrer">
+                {definition.helpLabel} <ExternalLink className="size-3" />
+              </a>
+              <Button type="button" size="sm" variant="outline" onClick={() => void saveOAuthClient()} disabled={!oauthMetadataUrl.trim() || oauthClientSaving || oauthBusy}>
+                {oauthClientSaving ? <Loader2 className="animate-spin" /> : <ShieldCheck />} {oauthClientConfigured ? "Update metadata URL" : "Save metadata URL"}
+              </Button>
+            </div>
+          </div>}
+          {definition.oauthClientSetup && <div className="space-y-3 rounded-xl border border-border/60 bg-muted/20 p-3">
+            <div>
+              <div className="text-sm font-medium">OAuth app setup</div>
+              <p className="mt-1 text-xs text-muted-foreground">{definition.name} requires an app you register with the service. Loom stores these credentials in its owner-only local config and does not return the secret after saving.</p>
+            </div>
+            <div className="space-y-2">
+              <label htmlFor={`${service}-oauth-client-id`} className="text-xs font-medium">OAuth client ID</label>
+              <Input id={`${service}-oauth-client-id`} value={oauthClientId} onChange={(event) => setOauthClientId(event.target.value)} autoComplete="off" spellCheck={false} placeholder="Client ID" disabled={oauthClientSaving || oauthBusy} />
+              <label htmlFor={`${service}-oauth-client-secret`} className="text-xs font-medium">OAuth client secret</label>
+              <Input id={`${service}-oauth-client-secret`} type="password" value={oauthClientSecret} onChange={(event) => setOauthClientSecret(event.target.value)} autoComplete="new-password" spellCheck={false} placeholder={oauthClientConfigured ? "Saved. Enter a new secret to replace it." : "Client secret"} disabled={oauthClientSaving || oauthBusy} />
+              <label htmlFor={`${service}-oauth-redirect`} className="text-xs font-medium">Allowed redirect URL</label>
+              <Input id={`${service}-oauth-redirect`} value={oauthRedirectUri} readOnly className="font-mono text-xs" />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <a className="inline-flex items-center gap-1 text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground" href={definition.helpUrl} target="_blank" rel="noreferrer">
+                {definition.helpLabel} <ExternalLink className="size-3" />
+              </a>
+              <Button type="button" size="sm" variant="outline" onClick={() => void saveOAuthClient()} disabled={!oauthClientId.trim() || !oauthClientSecret || oauthClientSaving || oauthBusy}>
+                {oauthClientSaving ? <Loader2 className="animate-spin" /> : <ShieldCheck />} {oauthClientConfigured ? "Update OAuth app" : "Save OAuth app"}
+              </Button>
+            </div>
+          </div>}
           {loading ? (
             <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="animate-spin" /> Checking connection…</div>
           ) : status?.connected ? (
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="text-sm text-muted-foreground">{status.account || "Connected"}</div>
-              <Button variant="outline" onClick={() => void disconnect()} disabled={busy}>
-                {busy ? <Loader2 className="animate-spin" /> : <Unplug />} Disconnect
-              </Button>
+            <div className="space-y-3">
+              {oauthAccounts.length > 0 ? (
+                <div className="space-y-2">
+                  {oauthAccounts.map((account) => (
+                    <div key={account.id} className="flex min-w-0 items-center gap-2">
+                      <div className="min-w-0 flex-1">
+                        <IntegrationAccountCard
+                          provider={definition.name}
+                          account={account.account}
+                          profile={account.profile}
+                          connectionMethod="oauth"
+                        />
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => void api.disconnectIntegrationOAuthAccount(service, account.id).then(() => refresh()).catch((cause: any) => setError(cause?.message || `Could not disconnect this ${definition.name} account.`))}
+                        disabled={busy || oauthBusy}
+                        aria-label={`Disconnect ${account.account}`}
+                      >
+                        <Unplug /> Disconnect
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <IntegrationAccountCard
+                  provider={definition.name}
+                  account={status.account}
+                  profile={status.profile}
+                  connectionMethod={status.connection_method}
+                />
+              )}
+              {oauthAccountError && status.connection_method === "oauth" && (
+                <p className="text-xs text-muted-foreground">{oauthAccountError}</p>
+              )}
+              {showLinearAddAccountGuide && service === "linear" && (
+                <div className="space-y-2 rounded-lg border border-border/70 bg-muted/20 p-3 text-sm" role="status">
+                  <p className="font-medium">Switch to the workspace you want to add</p>
+                  <p className="text-xs text-muted-foreground">
+                    Linear may reuse the workspace from its current sign-in. Open Linear, switch to the target workspace, then continue here. Loom checks the returned workspace and discards duplicate attempts without changing existing links.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <a className="inline-flex items-center gap-1 text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground" href="https://linear.app" target="_blank" rel="noreferrer">
+                      Open Linear <ExternalLink className="size-3" />
+                    </a>
+                    <span className="flex-1" />
+                    <Button type="button" size="sm" variant="ghost" onClick={() => setShowLinearAddAccountGuide(false)}>Cancel</Button>
+                    <Button type="button" size="sm" onClick={() => { setShowLinearAddAccountGuide(false); void connectWithOAuth(true); }}>Continue to Linear</Button>
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
-            <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void connect(); }}>
+            <div className="space-y-4">
+            {definition.supportsOAuth && <div className="space-y-2">
+              {definition.supportsToken !== false && <div className="flex items-center gap-3 py-1 text-xs text-muted-foreground"><span className="h-px flex-1 bg-border" />or use an API token<span className="h-px flex-1 bg-border" /></div>}
+            </div>}
+            {definition.supportsToken !== false ? <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void connect(); }}>
               {definition.needsJiraDetails && <>
                 <label htmlFor="jira-integration-email" className="text-sm font-medium">Atlassian account email</label>
                 <Input id="jira-integration-email" type="email" autoComplete="email" value={jiraEmail} onChange={(event) => setJiraEmail(event.target.value)} placeholder="you@example.com" disabled={busy} />
                 <label htmlFor="jira-integration-site" className="text-sm font-medium">Jira Cloud site</label>
                 <Input id="jira-integration-site" value={jiraSite} onChange={(event) => setJiraSite(event.target.value)} placeholder="your-workspace.atlassian.net" disabled={busy} />
+              </>}
+              {definition.needsAsanaWorkspace && <>
+                <label htmlFor="asana-integration-workspace" className="text-sm font-medium">Asana workspace ID</label>
+                <Input id="asana-integration-workspace" value={asanaWorkspace} onChange={(event) => setAsanaWorkspace(event.target.value)} placeholder="Workspace ID from the Asana URL" disabled={busy} />
               </>}
               <label htmlFor={`${service}-integration-token`} className="text-sm font-medium">{definition.tokenLabel}</label>
               <Input
@@ -298,24 +755,26 @@ function ExternalIntegrationDetail({ service }: { service: ExternalIntegrationNa
                 <a className="inline-flex items-center gap-1 text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground" href={definition.helpUrl} target="_blank" rel="noreferrer">
                   {definition.helpLabel} <ExternalLink className="size-3.5" />
                 </a>
-                <Button type="submit" disabled={!token.trim() || (definition.needsJiraDetails && (!jiraEmail.trim() || !jiraSite.trim())) || busy}>
+                <Button type="submit" disabled={!token.trim() || (definition.needsJiraDetails && (!jiraEmail.trim() || !jiraSite.trim())) || (definition.needsAsanaWorkspace && !asanaWorkspace.trim()) || busy || oauthBusy}>
                   {busy ? <Loader2 className="animate-spin" /> : <ShieldCheck />} Connect
                 </Button>
               </div>
             </form>
+            : !definition.supportsOAuth && <p className="text-sm text-muted-foreground">This integration has no connection method configured.</p>}
+            </div>
           )}
         </CardContent>
       </Card>
 
-      {status?.connected && (
+      {status?.connected && status.connection_method !== "oauth" && definition.searchSupported !== false && (
         <Card size="sm">
           <CardHeader>
             <CardTitle>Search {definition.name}</CardTitle>
-            <CardDescription>Search is read-only. Results open in the source service.</CardDescription>
+            <CardDescription>Search results open in the source service. Agents can also make supported changes after you approve them in chat.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); void search(); }}>
-              <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={`Search ${definition.name}…`} aria-label={`Search ${definition.name}`} />
+              <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={definition.searchPlaceholder || `Search ${definition.name}…`} aria-label={service === "todoist" ? "Todoist filter" : `Search ${definition.name}`} />
               <Button type="submit" disabled={!query.trim() || busy}>
                 {busy ? <Loader2 className="animate-spin" /> : <Search />} Search
               </Button>
@@ -336,6 +795,13 @@ function ExternalIntegrationDetail({ service }: { service: ExternalIntegrationNa
             ) : hasSearched && !busy ? (
               <p className="text-sm text-muted-foreground">No matching results.</p>
             ) : null}
+          </CardContent>
+        </Card>
+      )}
+      {status?.connected && status.connection_method === "oauth" && (
+        <Card size="sm">
+          <CardContent className="pt-5 text-sm text-muted-foreground">
+            Loom Agents use {definition.name}’s official MCP tools with this account connection. Remote changes still ask for approval in chat.
           </CardContent>
         </Card>
       )}
@@ -867,11 +1333,20 @@ export default function IntegrationsPage({
     slack: { connected: false, account: null },
     gitlab: { connected: false, account: null },
     jira: { connected: false, account: null },
+    asana: { connected: false, account: null },
+    todoist: { connected: false, account: null },
+    render: { connected: false, account: null },
+    cloudflare: { connected: false, account: null },
+    vercel: { connected: false, account: null },
   });
   const [repos, setRepos] = useState<GitHubRepo[]>([]);
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
   const [accessToken, setAccessToken] = useState("");
+  const [githubOAuthConfigured, setGitHubOAuthConfigured] = useState(false);
+  const [githubDevice, setGitHubDevice] = useState<GitHubDevice | null>(null);
+  const [githubDeviceBusy, setGitHubDeviceBusy] = useState(false);
+  const githubDeviceCancelled = useRef(false);
   const [error, setError] = useState("");
   const [skills, setSkills] = useState<SkillSummary[]>([]);
   const [skillsLoading, setSkillsLoading] = useState(true);
@@ -903,7 +1378,7 @@ export default function IntegrationsPage({
   const specialAgentDetail = specialAgents.find((agent) => agent.id === specialAgentDetailId) || null;
   const specialAgentConfigured = agents.some((agent) => agent.id === specialAgentDetailId && agent.is_special);
   const githubDetailOpen = routeHash === "#/integrations/github";
-  const externalDetailMatch = routeHash.match(/^#\/integrations\/(notion|linear|slack|gitlab|jira)$/);
+  const externalDetailMatch = routeHash.match(/^#\/integrations\/(notion|linear|slack|gitlab|jira|asana|todoist|render|cloudflare|vercel)$/);
   const externalDetailService = externalDetailMatch?.[1] as ExternalIntegrationName | undefined;
   const detailOpen = githubDetailOpen || !!externalDetailService || !!skillDetailMatch || !!specialAgentDetailMatch;
   const detailBack = githubDetailOpen
@@ -915,7 +1390,7 @@ export default function IntegrationsPage({
       : { label: "Special Agents", href: "#/integrations/agents" };
 
   useEffect(() => {
-    if (/^#\/integrations\/(notion|linear|slack|gitlab|jira)$/.test(routeHash) || routeHash === "#/integrations/github") setActiveTab("integrations");
+    if (/^#\/integrations\/(notion|linear|slack|gitlab|jira|asana|todoist|render|cloudflare|vercel)$/.test(routeHash) || routeHash === "#/integrations/github") setActiveTab("integrations");
     else if (routeHash === "#/integrations/agents" || routeHash.startsWith("#/integrations/agents/")) setActiveTab("agents");
     else if (routeHash === "#/integrations/skills" || routeHash.startsWith("#/integrations/skills/")) setActiveTab("skills");
     else if (routeHash === "#/integrations") setActiveTab("integrations");
@@ -951,16 +1426,34 @@ export default function IntegrationsPage({
 
   const load = async () => {
     try {
-      const [next, notionStatus, linearStatus, slackStatus, gitlabStatus, jiraStatus] = await Promise.all([
+      const [next, oauth, notionStatus, linearStatus, slackStatus, gitlabStatus, jiraStatus, asanaStatus, todoistStatus, renderStatus, cloudflareStatus, vercelStatus] = await Promise.all([
         api.githubStatus(),
+        api.githubOAuthStatus(),
         api.externalIntegrationStatus("notion"),
         api.externalIntegrationStatus("linear"),
         api.externalIntegrationStatus("slack"),
         api.externalIntegrationStatus("gitlab"),
         api.externalIntegrationStatus("jira"),
+        api.externalIntegrationStatus("asana"),
+        api.externalIntegrationStatus("todoist"),
+        api.externalIntegrationStatus("render"),
+        api.externalIntegrationStatus("cloudflare"),
+        api.externalIntegrationStatus("vercel"),
       ]);
       setStatus(next);
-      setExternalStatuses({ notion: notionStatus, linear: linearStatus, slack: slackStatus, gitlab: gitlabStatus, jira: jiraStatus });
+      setGitHubOAuthConfigured(oauth.configured);
+      setExternalStatuses({
+        notion: notionStatus,
+        linear: linearStatus,
+        slack: slackStatus,
+        gitlab: gitlabStatus,
+        jira: jiraStatus,
+        asana: asanaStatus,
+        todoist: todoistStatus,
+        render: renderStatus,
+        cloudflare: cloudflareStatus,
+        vercel: vercelStatus,
+      });
       if (next.connected) {
         const result = await api.githubRepositories();
         setRepos(result.repositories);
@@ -1206,7 +1699,12 @@ export default function IntegrationsPage({
   const slackIntegrationMatches = !integrationQuery || "slack communication messages search workspace".includes(integrationQuery);
   const gitlabIntegrationMatches = !integrationQuery || "gitlab development issue tracker search projects".includes(integrationQuery);
   const jiraIntegrationMatches = !integrationQuery || "jira atlassian development issue tracker project search".includes(integrationQuery);
-  const anyIntegrationMatches = githubIntegrationMatches || notionIntegrationMatches || linearIntegrationMatches || slackIntegrationMatches || gitlabIntegrationMatches || jiraIntegrationMatches;
+  const asanaIntegrationMatches = !integrationQuery || "asana tasks project management workspace".includes(integrationQuery);
+  const todoistIntegrationMatches = !integrationQuery || "todoist tasks personal productivity filter".includes(integrationQuery);
+  const renderIntegrationMatches = !integrationQuery || "render cloud hosting development deploy deployment services infrastructure".includes(integrationQuery);
+  const cloudflareIntegrationMatches = !integrationQuery || "cloudflare cloud workers dns domains security infrastructure".includes(integrationQuery);
+  const vercelIntegrationMatches = !integrationQuery || "vercel cloud hosting development deploy deployment projects infrastructure".includes(integrationQuery);
+  const anyIntegrationMatches = githubIntegrationMatches || notionIntegrationMatches || linearIntegrationMatches || slackIntegrationMatches || gitlabIntegrationMatches || jiraIntegrationMatches || asanaIntegrationMatches || todoistIntegrationMatches || renderIntegrationMatches || cloudflareIntegrationMatches || vercelIntegrationMatches;
   const connectWithToken = async () => {
     const token = accessToken.trim();
     if (!token || busy) return;
@@ -1222,6 +1720,52 @@ export default function IntegrationsPage({
     } finally {
       setBusy(false);
     }
+  };
+
+  const connectGitHubWithAccount = async () => {
+    if (!githubOAuthConfigured || githubDeviceBusy || busy) return;
+    const browserWindow = isTauri() ? null : window.open("about:blank", "_blank");
+    githubDeviceCancelled.current = false;
+    setGitHubDeviceBusy(true);
+    setError("");
+    try {
+      const device = await api.githubDeviceStart();
+      setGitHubDevice(device);
+      if (isTauri()) {
+        await invoke("open_external_url", { url: device.verification_uri });
+      } else if (browserWindow) {
+        browserWindow.location.href = device.verification_uri;
+      } else {
+        throw new Error("The browser blocked the sign-in window. You can connect with a personal access token below.");
+      }
+
+      const deadline = Date.now() + device.expires_in * 1000;
+      let interval = Math.max(1, device.interval || 5);
+      while (!githubDeviceCancelled.current && Date.now() < deadline) {
+        await new Promise((resolve) => window.setTimeout(resolve, interval * 1000));
+        if (githubDeviceCancelled.current) break;
+        const result = await api.githubDevicePoll(device.device_code);
+        if (result.status === "connected") {
+          setGitHubDevice(null);
+          await load();
+          return;
+        }
+        if (result.status === "slow_down") interval = Math.max(interval + 5, result.interval || 0);
+        else if (result.status !== "authorization_pending") throw new Error("GitHub sign-in was not completed. Try again or use a personal access token.");
+      }
+      if (!githubDeviceCancelled.current) throw new Error("GitHub sign-in timed out. Try again or use a personal access token.");
+    } catch (cause: any) {
+      if (browserWindow && !browserWindow.closed) browserWindow.close();
+      if (!githubDeviceCancelled.current) setError(cause.message || "Could not link GitHub.");
+    } finally {
+      setGitHubDeviceBusy(false);
+      setGitHubDevice(null);
+    }
+  };
+
+  const cancelGitHubAccountLink = () => {
+    githubDeviceCancelled.current = true;
+    setGitHubDevice(null);
   };
 
   const disconnect = async () => {
@@ -1376,12 +1920,12 @@ export default function IntegrationsPage({
             </div>
           </div>
 
-          <InputGroup className="h-[60px] max-w-[560px] rounded-full">
-            <InputGroupAddon className="h-[60px] w-[52px] shrink-0 !ml-0 !mr-0 !p-0 justify-center">
+          <InputGroup className="h-12 max-w-[560px] rounded-full">
+            <InputGroupAddon className="h-12 w-[52px] shrink-0 !ml-0 !mr-0 !p-0 justify-center">
               <Search className="size-4" />
             </InputGroupAddon>
             <InputGroupInput
-              className="h-[60px] min-w-0 !pl-1 pr-4 text-sm"
+              className="h-12 min-w-0 !pl-1 pr-4 text-sm"
               value={filter}
               onChange={(event) => setFilter(event.target.value)}
               placeholder="Search integrations and repositories"
@@ -1452,6 +1996,56 @@ export default function IntegrationsPage({
                   ariaLabel="Open Jira integration details"
                 />
               )}
+              {renderIntegrationMatches && (
+                <DirectoryItemCard
+                  title="Render"
+                  description={EXTERNAL_INTEGRATIONS.render.summary}
+                  icon={<ExternalIntegrationIcon service="render" className="size-10" />}
+                  iconClassName="bg-transparent"
+                  variant="ghost"
+                  onOpen={() => onNavigate("#/integrations/render")}
+                  ariaLabel="Open Render integration details"
+                />
+              )}
+              {vercelIntegrationMatches && (
+                <DirectoryItemCard
+                  title="Vercel"
+                  description={EXTERNAL_INTEGRATIONS.vercel.summary}
+                  icon={<ExternalIntegrationIcon service="vercel" className="size-10" />}
+                  iconClassName="bg-transparent"
+                  variant="ghost"
+                  onOpen={() => onNavigate("#/integrations/vercel")}
+                  ariaLabel="Open Vercel integration details"
+                />
+              )}
+            </div>
+          </section>
+
+          <section className="space-y-3" aria-label="Task management integrations">
+            <h2 className="text-lg font-medium">Task management</h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {asanaIntegrationMatches && (
+                <DirectoryItemCard
+                  title="Asana"
+                  description={EXTERNAL_INTEGRATIONS.asana.summary}
+                  icon={<ExternalIntegrationIcon service="asana" className="size-10" />}
+                  iconClassName="bg-transparent"
+                  variant="ghost"
+                  onOpen={() => onNavigate("#/integrations/asana")}
+                  ariaLabel="Open Asana integration details"
+                />
+              )}
+              {todoistIntegrationMatches && (
+                <DirectoryItemCard
+                  title="Todoist"
+                  description={EXTERNAL_INTEGRATIONS.todoist.summary}
+                  icon={<ExternalIntegrationIcon service="todoist" className="size-10" />}
+                  iconClassName="bg-transparent"
+                  variant="ghost"
+                  onOpen={() => onNavigate("#/integrations/todoist")}
+                  ariaLabel="Open Todoist integration details"
+                />
+              )}
             </div>
           </section>
 
@@ -1483,12 +2077,29 @@ export default function IntegrationsPage({
             </div>
           </section>
 
+          <section className="space-y-3" aria-label="Cloud infrastructure integrations">
+            <h2 className="text-lg font-medium">Cloud infrastructure</h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {cloudflareIntegrationMatches && (
+                <DirectoryItemCard
+                  title="Cloudflare"
+                  description={EXTERNAL_INTEGRATIONS.cloudflare.summary}
+                  icon={<ExternalIntegrationIcon service="cloudflare" className="size-10" />}
+                  iconClassName="bg-transparent"
+                  variant="ghost"
+                  onOpen={() => onNavigate("#/integrations/cloudflare")}
+                  ariaLabel="Open Cloudflare integration details"
+                />
+              )}
+            </div>
+          </section>
+
           {!anyIntegrationMatches && (
             <Empty className="border border-border">
               <EmptyHeader>
                 <EmptyMedia variant="icon"><Search /></EmptyMedia>
                 <EmptyTitle>No integrations match that search</EmptyTitle>
-                <EmptyDescription>Try GitHub, GitLab, Jira, Notion, Linear, Slack, or a repository name.</EmptyDescription>
+                <EmptyDescription>Try GitHub, GitLab, Jira, Asana, Todoist, Notion, Linear, Slack, Render, Cloudflare, Vercel, or a repository name.</EmptyDescription>
               </EmptyHeader>
             </Empty>
           )}
@@ -1673,10 +2284,18 @@ export default function IntegrationsPage({
                     <CardHeader>
                       <CardTitle>Permissions</CardTitle>
                       <CardDescription>
-                        For a fine-grained token, select only the repositories Loom should reach. Metadata: read allows repository discovery; Contents: read and write and Pull requests: read and write allow the corresponding provider MCP tools. Your token remains the upper limit. Loom asks you to approve every remote change before it runs.
+                        Account linking uses the access you approve in GitHub. For a fine-grained token, select only the repositories Loom should reach. Metadata: read allows repository discovery; Contents: read and write and Pull requests: read and write allow the corresponding provider MCP tools. Loom asks you to approve every remote change before it runs.
                       </CardDescription>
                     </CardHeader>
                   </Card>
+                  {status?.connected && (
+                    <IntegrationAccountCard
+                      provider="GitHub"
+                      account={status.login}
+                      profile={status.profile}
+                      connectionMethod={status.connection_method}
+                    />
+                  )}
                   <div className="grid gap-3 sm:grid-cols-2">
                     <Card size="sm">
                       <CardHeader>
@@ -1691,9 +2310,31 @@ export default function IntegrationsPage({
                       </CardHeader>
                     </Card>
                   </div>
+                  {githubOAuthConfigured && <Card size="sm">
+                    <CardHeader>
+                      <CardTitle>{status?.connection_method === "oauth" ? "GitHub account linked" : "Link a GitHub account"}</CardTitle>
+                      <CardDescription>
+                        {status?.connection_method === "oauth"
+                          ? `Connected as ${status.login || "your GitHub account"}. You can renew the account link here.`
+                          : "Authorize Loom in GitHub with a one-time device code. This works without entering an API key."}
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      <Button type="button" variant="outline" onClick={() => void connectGitHubWithAccount()} disabled={busy || githubDeviceBusy}>
+                        {githubDeviceBusy ? <Loader2 className="animate-spin" /> : <ExternalLink />}
+                        {githubDeviceBusy ? "Waiting for GitHub" : status?.connection_method === "token" ? "Switch to account sign-in" : status?.connection_method === "oauth" ? "Reconnect GitHub" : "Continue with GitHub"}
+                      </Button>
+                      {githubDevice && <div className="rounded-lg border border-border p-3 text-sm">
+                        <p>Enter this code on GitHub:</p>
+                        <p className="my-2 font-mono text-xl font-semibold tracking-widest">{githubDevice.user_code}</p>
+                        <a className="underline underline-offset-4" href={githubDevice.verification_uri} target="_blank" rel="noreferrer">Open GitHub device sign-in</a>
+                        <Button className="ml-3" type="button" variant="ghost" size="sm" onClick={cancelGitHubAccountLink}>Cancel</Button>
+                      </div>}
+                    </CardContent>
+                  </Card>}
                   {!status?.connected && (
                     <div className="rounded-lg border border-border px-3 py-2 text-sm text-muted-foreground">
-                      Not connected. Use a personal access token to connect.
+                      Not connected yet. Link your GitHub account or use a personal access token.
                     </div>
                   )}
                   {status?.connected && (
@@ -1748,7 +2389,9 @@ export default function IntegrationsPage({
                       <CardHeader>
                         <CardTitle>Connect with a personal access token</CardTitle>
                         <CardDescription>
-                          For fine-grained access, select the repositories Loom should reach and grant Metadata: read, Contents: read and write, and Pull requests: read and write. Loom only acts with the token's permissions and asks before each remote change.
+                          {githubOAuthConfigured
+                            ? "Use a personal access token if you need a specific repository permission set or account linking is unavailable."
+                            : "Account linking is not configured in this build, so connect a personal access token."}
                         </CardDescription>
                       </CardHeader>
                       <CardContent>

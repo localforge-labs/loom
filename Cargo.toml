@@ -1,6 +1,6 @@
 [package]
 name = "loom"
-version = "0.2.64"
+version = "0.2.65"
 edition = "2021"
 description = "Local-first desktop workspace for AI chats, Yarns, and Yarn teams"
 repository = "https://github.com/localforge-labs/loom"
@@ -18,6 +18,9 @@ cookie_store = { version = "0.21", features = ["serde"] }
 reqwest_cookie_store = "0.8"
 rust-embed = "8"
 mime_guess = "2"
+pdf-extract = "0.12.1"
+quick-xml = "0.42"
+zip = { version = "2.4.2", default-features = false, features = ["deflate-miniz"] }
 uuid = { version = "1", features = ["v4"] }
 chrono = "0.4"
 sha2 = "0.10"
@@ -28,7 +31,8 @@ xcap = { version = "=0.10.1", features = ["wgc"] }
 anyhow = "1"
 futures-util = "0.3"
 tauri = { version = "2", features = ["unstable"] }
-rmcp = { version = "3.13.0", default-features = false, features = ["macros", "client", "server", "transport-io", "transport-streamable-http-client-reqwest", "transport-streamable-http-server"] }
+rmcp = { version = "3.13.0", default-features = false, features = ["macros", "client", "server", "auth", "reqwest", "transport-io", "transport-streamable-http-client-reqwest", "transport-streamable-http-server"] }
+async-trait = "0.1"
 schemars = "1.2.3"
 portable-pty = "0.9.0"
 

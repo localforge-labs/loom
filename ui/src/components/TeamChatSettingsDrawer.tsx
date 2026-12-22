@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import {
   BookOpen,
   Bot,
@@ -30,8 +31,9 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { Agent } from "../api";
+import type { Agent, Provider } from "../api";
 import AgentIdentity from "./AgentIdentity";
+import AgentModelSettings, { type AgentModelConfig } from "./AgentModelSettings";
 
 export const TEAM_CHAT_ICONS: { id: string; label: string; icon: LucideIcon }[] = [
   { id: "users", label: "Team", icon: Users },
@@ -99,7 +101,12 @@ export default function TeamChatSettingsDrawer({
   chatOnlyMemory,
   onChatOnlyMemoryChange,
   globalMemoryEnabled,
+  providers,
   agents,
+  rosterLocked,
+  onSaveAgentConfig,
+  screenSessionControl,
+  screenControlId = "team-chat-settings-screen-control",
   selectedAgentIds,
   onToggleAgent,
   onOpenAgent,
@@ -120,7 +127,12 @@ export default function TeamChatSettingsDrawer({
   chatOnlyMemory: boolean;
   onChatOnlyMemoryChange: (value: boolean) => void;
   globalMemoryEnabled: boolean;
+  providers: Provider[];
   agents: Agent[];
+  rosterLocked: boolean;
+  onSaveAgentConfig: (agentId: string, payload: AgentModelConfig) => Promise<void>;
+  screenSessionControl?: ReactNode;
+  screenControlId?: string;
   selectedAgentIds: string[];
   onToggleAgent: (id: string) => void;
   onOpenAgent: (agent: Agent) => void;
@@ -212,12 +224,19 @@ export default function TeamChatSettingsDrawer({
               })}
             </div>
           </fieldset>
+
+          {screenSessionControl && (
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-border p-3">
+              <Label htmlFor={screenControlId}>Allow mouse and keyboard</Label>
+              {screenSessionControl}
+            </div>
+          )}
         </section>
 
         <fieldset className="min-w-0 space-y-2 py-4">
           <legend className="text-sm font-medium">Team roster</legend>
           <p className="text-xs text-muted-foreground">
-          Choose up to four Agents for this team.
+            {rosterLocked ? "The roster and lead are fixed after the conversation starts." : "Choose up to four Agents for this team."}
           </p>
           <div className="min-w-0 space-y-1">
             {agents.map((agent) => {
@@ -235,7 +254,7 @@ export default function TeamChatSettingsDrawer({
                     variant={selected ? "secondary" : "outline"}
                     size="icon-xs"
                     onClick={() => onToggleAgent(agent.id)}
-                    disabled={disabled}
+                    disabled={disabled || rosterLocked}
                     aria-pressed={selected}
                     aria-label={`${selected ? "Remove" : "Add"} ${agent.name} ${selected ? "from" : "to"} team`}
                     title={`${selected ? "Remove" : "Add"} ${agent.name}`}
@@ -247,6 +266,23 @@ export default function TeamChatSettingsDrawer({
             })}
           </div>
         </fieldset>
+
+        {selectedAgentIds.length > 0 && (
+          <section className="min-w-0 space-y-2 py-4">
+            <h3 className="text-sm font-medium">Agent configuration</h3>
+            <p className="text-xs text-muted-foreground">Provider and model settings are saved to each Agent profile.</p>
+            {agents.filter((agent) => selectedAgentIds.includes(agent.id)).map((agent) => (
+              <details key={agent.id} className="group rounded-lg border border-border px-3">
+                <summary className="cursor-pointer list-none py-3 [&::-webkit-details-marker]:hidden">
+                  <AgentIdentity agent={agent} />
+                </summary>
+                <div className="border-t border-border py-3">
+                  <AgentModelSettings agent={agent} providers={providers} onSave={(payload) => onSaveAgentConfig(agent.id, payload)} />
+                </div>
+              </details>
+            ))}
+          </section>
+        )}
 
         <section className="min-w-0 space-y-2 py-4">
           <div className="space-y-1">
@@ -260,7 +296,7 @@ export default function TeamChatSettingsDrawer({
             onValueChange={(value) => {
               if (value) onLeadAgentChange(value);
             }}
-            disabled={selectedAgentIds.length === 0}
+            disabled={selectedAgentIds.length === 0 || rosterLocked}
           >
             <SelectTrigger id="team-lead-agent" className="w-full">
               <SelectValue>

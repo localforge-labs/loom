@@ -38,7 +38,7 @@ import {
   Trash2,
   type LucideIcon,
 } from "@/components/ui/icons";
-import { Agent, api, AppInfo, AppState, LinkOpenMode, McpApprovalMode, MemoryEntry } from "../api";
+import { Agent, api, AppInfo, AppState, LinkOpenMode, McpApprovalMode, MemoryEntry, UpdateStatus } from "../api";
 import AgentAvatar from "./AgentAvatar";
 import AgentIdentity from "./AgentIdentity";
 import FilePicker from "./FilePicker";
@@ -151,6 +151,7 @@ export default function SettingsPage({
   const [defaultAgentId, setDefaultAgentId] = useState("");
   const [launcherSpecialAgentId, setLauncherSpecialAgentId] = useState("");
   const [memoryEnabled, setMemoryEnabled] = useState(true);
+  const [enterToSend, setEnterToSend] = useState(true);
   const [mcpApprovalMode, setMcpApprovalMode] = useState<McpApprovalMode>("balanced");
   const [linkOpenMode, setLinkOpenMode] = useState<LinkOpenMode>("external");
   const [saving, setSaving] = useState(false);
@@ -159,6 +160,9 @@ export default function SettingsPage({
   const [picker, setPicker] = useState(false);
   const [home, setHome] = useState("~");
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null);
+  const [updateActionError, setUpdateActionError] = useState("");
+  const [restarting, setRestarting] = useState(false);
   const [activeSection, setActiveSection] = useState("settings-overview");
   const scrollRef = useRef<HTMLDivElement>(null);
   const regularAgents = state?.agents.filter((agent) => !agent.is_special) || [];
@@ -203,6 +207,47 @@ export default function SettingsPage({
 
   useEffect(() => {
     let active = true;
+    let timer: number | undefined;
+    const refresh = async () => {
+      try {
+        const next = await api.updateStatus();
+        if (!active) return;
+        setUpdateStatus(next);
+        const busy = ["checking", "downloading", "installing", "restarting"].includes(next.phase);
+        timer = window.setTimeout(refresh, busy ? 1200 : 15000);
+      } catch {
+        if (active) timer = window.setTimeout(refresh, 15000);
+      }
+    };
+    void refresh();
+    return () => {
+      active = false;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, []);
+
+  const checkForUpdates = async () => {
+    setUpdateActionError("");
+    try {
+      setUpdateStatus(await api.checkForUpdates());
+    } catch (cause) {
+      setUpdateActionError(cause instanceof Error ? cause.message : "Could not check for updates.");
+    }
+  };
+
+  const restartWithUpdate = async () => {
+    setUpdateActionError("");
+    setRestarting(true);
+    try {
+      setUpdateStatus(await api.restartForUpdate());
+    } catch (cause) {
+      setRestarting(false);
+      setUpdateActionError(cause instanceof Error ? cause.message : "Could not restart Loom.");
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
     api.appInfo()
       .then((info) => {
         if (typeof info?.version !== "string" || typeof info?.build_number !== "string") {
@@ -232,6 +277,7 @@ export default function SettingsPage({
       || specialAgents[0];
     setLauncherSpecialAgentId(selectedLauncher?.id || "");
     setMemoryEnabled(state.settings.memory_enabled);
+    setEnterToSend(state.settings.enter_to_send ?? true);
     setMcpApprovalMode(state.settings.mcp_approval_mode || "balanced");
     setLinkOpenMode(state.settings.link_open_mode || "external");
     setHome(state.home || "~");
@@ -242,7 +288,7 @@ export default function SettingsPage({
     setSaving(true);
     setError("");
     try {
-      await api.saveSettings({ temperature, max_tokens: maxTokens, system_prompt: systemPrompt, workspace, default_agent_id: defaultAgentId, memory_enabled: memoryEnabled, mcp_approval_mode: mcpApprovalMode, link_open_mode: linkOpenMode });
+      await api.saveSettings({ temperature, max_tokens: maxTokens, system_prompt: systemPrompt, workspace, default_agent_id: defaultAgentId, memory_enabled: memoryEnabled, enter_to_send: enterToSend, mcp_approval_mode: mcpApprovalMode, link_open_mode: linkOpenMode });
       const fresh = await api.state();
       onSaved(fresh);
       setSaved(true);
@@ -310,16 +356,54 @@ export default function SettingsPage({
             <Card id="settings-overview" className="scroll-mt-6">
               <CardHeader>
                 <CardTitle>About Loom</CardTitle>
-                <CardDescription>Check which installed release is running.</CardDescription>
+                <CardDescription>Check the installed release and keep Loom up to date.</CardDescription>
               </CardHeader>
-              <CardContent className="grid gap-3 text-sm sm:grid-cols-2">
-                <div className="flex items-center justify-between gap-4 rounded-md border border-border px-3 py-2">
-                  <span className="text-muted-foreground">Version</span>
-                  <code>{appInfo ? `v${appInfo.version}` : "Unavailable"}</code>
+              <CardContent className="space-y-3 text-sm">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="flex items-center justify-between gap-4 rounded-md border border-border px-3 py-2">
+                    <span className="text-muted-foreground">Version</span>
+                    <code>{appInfo ? `v${appInfo.version}` : "Unavailable"}</code>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 rounded-md border border-border px-3 py-2">
+                    <span className="text-muted-foreground">Build number</span>
+                    <code>{appInfo?.build_number ?? "Unavailable"}</code>
+                  </div>
                 </div>
-                <div className="flex items-center justify-between gap-4 rounded-md border border-border px-3 py-2">
-                  <span className="text-muted-foreground">Build number</span>
-                  <code>{appInfo?.build_number ?? "Unavailable"}</code>
+                {updateStatus && <p className="text-muted-foreground" role="status">{updateStatus.message}</p>}
+                {updateActionError && <Alert variant="destructive">{updateActionError}</Alert>}
+                {updateStatus?.phase === "error" && <Alert variant="destructive">{updateStatus.message}</Alert>}
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void checkForUpdates()}
+                    disabled={restarting || ["checking", "downloading", "installing", "restarting", "ready"].includes(updateStatus?.phase || "")}
+                  >
+                    {updateStatus && ["checking", "downloading", "installing"].includes(updateStatus.phase)
+                      ? <Loader2 className="animate-spin" />
+                      : <RefreshCw />}
+                    {updateStatus?.phase === "downloading" || updateStatus?.phase === "installing"
+                      ? "Downloading update…"
+                      : updateStatus?.phase === "checking"
+                        ? "Checking…"
+                        : "Check for updates"}
+                  </Button>
+                  {updateStatus?.restart_available && (
+                    <Button size="sm" onClick={() => void restartWithUpdate()} disabled={restarting}>
+                      {restarting ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+                      {restarting ? "Restarting…" : "Restart Loom now"}
+                    </Button>
+                  )}
+                  {updateStatus?.phase === "available" && updateStatus.release_url && (
+                    <a
+                      className="text-xs text-primary underline-offset-4 hover:underline"
+                      href={updateStatus.release_url}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      View release and install manually
+                    </a>
+                  )}
                 </div>
               </CardContent>
             </Card>
@@ -463,6 +547,20 @@ export default function SettingsPage({
                   onChange={(e) => setSystemPrompt(e.target.value)}
                   rows={3}
                   placeholder="Optional. A shared instruction added to every Agent that has no prompt of its own."
+                />
+              </div>
+              <div className="flex items-center justify-between gap-4 border-t border-border/50 pt-4">
+                <div className="min-w-0 space-y-1">
+                  <Label htmlFor="enter-to-send">Enter sends message</Label>
+                  <p className="text-sm text-muted-foreground">
+                    When off, Enter inserts a new line. Shift+Enter inserts a new line when this is on.
+                  </p>
+                </div>
+                <Switch
+                  id="enter-to-send"
+                  checked={enterToSend}
+                  onCheckedChange={setEnterToSend}
+                  aria-label="Enter sends message"
                 />
               </div>
             </CardContent>

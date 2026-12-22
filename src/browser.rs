@@ -19,7 +19,7 @@ pub const BROWSER_SKILL_ID: &str = "browser-control";
 pub const BROWSER_STATE_EVENT: &str = "loom-browser-state";
 pub const BROWSER_ACTIVATE_EVENT: &str = "loom-browser-activate";
 pub const BROWSER_WEBVIEW_LABEL: &str = "loom-browser";
-pub const BROWSER_HANDOFF_TIMEOUT_SECS: u64 = 600;
+pub const BROWSER_HANDOFF_TIMEOUT_SECS: u64 = 60;
 
 pub const OPEN_TOOL: &str = "loom_browser_open";
 pub const SYSTEM_OPEN_TOOL: &str = "loom_system_browser_open";

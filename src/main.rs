@@ -3,6 +3,7 @@ mod browser;
 mod chatgpt_oauth;
 mod db;
 mod gui;
+mod integration_oauth;
 mod integrations;
 mod internet;
 mod local_access;
@@ -13,6 +14,7 @@ mod screen_capture;
 mod server;
 mod skills;
 mod terminal;
+mod updater;
 
 use axum::{
     body::Body,
@@ -138,6 +140,8 @@ pub struct Config {
     pub workspace: Option<String>,
     #[serde(default = "memory_enabled_by_default")]
     pub memory_enabled: bool,
+    #[serde(default = "enter_to_send_by_default")]
+    pub enter_to_send: bool,
     #[serde(default)]
     pub github: integrations::GitHubIntegration,
     #[serde(default)]
@@ -153,6 +157,34 @@ pub struct Config {
     #[serde(default)]
     pub jira: integrations::JiraIntegration,
     #[serde(default)]
+    pub asana: integrations::AsanaIntegration,
+    #[serde(default)]
+    pub todoist: integrations::TodoistIntegration,
+    #[serde(default)]
+    pub render: integrations::RenderIntegration,
+    #[serde(default)]
+    pub cloudflare: integrations::CloudflareIntegration,
+    /// Service-issued OAuth credentials for hosted integration MCP servers.
+    /// This is kept separate from manually supplied API tokens so the UI can
+    /// distinguish the connection method and renew service-issued tokens.
+    #[serde(default)]
+    pub integration_oauth: BTreeMap<String, Value>,
+    /// Additional OAuth accounts linked for the same integration. The first
+    /// account remains in `integration_oauth` for backwards compatibility.
+    #[serde(default)]
+    pub integration_oauth_accounts:
+        BTreeMap<String, BTreeMap<String, integration_oauth::IntegrationOAuthAccount>>,
+    /// Provider-supplied account identity, kept separate from credentials.
+    #[serde(default)]
+    pub integration_profiles: BTreeMap<String, integrations::IntegrationProfile>,
+    /// User-registered confidential clients for hosted MCP services that do
+    /// not allow dynamic client registration (currently Asana and Slack).
+    #[serde(default)]
+    pub integration_oauth_clients: BTreeMap<String, integration_oauth::OAuthClientRegistration>,
+    /// HTTPS Client ID Metadata Documents used by Vercel's OAuth flow.
+    #[serde(default)]
+    pub integration_oauth_client_metadata_urls: BTreeMap<String, String>,
+    #[serde(default)]
     pub skills: Vec<Skill>,
     #[serde(default)]
     pub builtin_skill_overrides: BTreeMap<String, String>,
@@ -163,6 +195,10 @@ pub struct Config {
 }
 
 fn memory_enabled_by_default() -> bool {
+    true
+}
+
+fn enter_to_send_by_default() -> bool {
     true
 }
 
@@ -180,6 +216,7 @@ fn read_config() -> Config {
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_else(|| Config {
             memory_enabled: true,
+            enter_to_send: true,
             ..Config::default()
         })
 }
@@ -492,7 +529,10 @@ fn main() -> anyhow::Result<()> {
     // Tauri owns the desktop event loop on the main thread. The Axum service
     // runs on Tokio workers and serves the React window, local website, and MCP.
     let result = match runtime.block_on(prepare_service(&runtime))? {
-        DesktopService::Started { port, state } => gui::run(port, state),
+        DesktopService::Started { port, state } => {
+            updater::start_background_check_on(runtime.handle());
+            gui::run(port, state)
+        }
         DesktopService::Focused { port } => {
             println!("Focused the existing Loom window at http://127.0.0.1:{port}.");
             Ok(())
@@ -719,6 +759,11 @@ fn build_app(
         .route("/api/ping", get(|| async { "loom" }))
         .route("/api/app/focus", post(focus_desktop_window))
         .route("/api/app-info", get(routes::app_info))
+        .route(
+            "/api/app/update",
+            get(updater::get_status).post(updater::check_now),
+        )
+        .route("/api/app/update/restart", post(updater::restart_now))
         .route("/api/local-access/terminal", get(terminal::websocket))
         .route("/api/state", get(routes::state))
         .route("/api/settings", post(routes::save_settings))
@@ -744,6 +789,7 @@ fn build_app(
             "/api/providers/chatgpt/status",
             get(|| async { Json(chatgpt_oauth::account_status()) }),
         )
+        .route("/api/providers/chatgpt/usage", get(chatgpt_oauth::usage))
         .route("/api/providers/chatgpt/oauth", post(chatgpt_oauth::start))
         .route(
             "/api/providers/chatgpt/oauth/{id}",
@@ -798,6 +844,14 @@ fn build_app(
             get(routes::get_conversation)
                 .patch(routes::update_conversation)
                 .delete(routes::delete_conversation),
+        )
+        .route(
+            "/api/conversations/{id}/attachments",
+            get(routes::list_conversation_attachments),
+        )
+        .route(
+            "/api/conversations/{id}/attachments/{attachment_id}",
+            get(routes::download_conversation_attachment),
         )
         .route(
             "/api/conversations/{id}/clear",
@@ -934,6 +988,63 @@ fn build_app(
         .route(
             "/api/integrations/jira/search",
             post(integrations::jira_search),
+        )
+        .route(
+            "/api/integrations/asana",
+            get(integrations::asana_status)
+                .post(integrations::asana_connect)
+                .delete(integrations::asana_disconnect),
+        )
+        .route(
+            "/api/integrations/asana/search",
+            post(integrations::asana_search),
+        )
+        .route(
+            "/api/integrations/todoist",
+            get(integrations::todoist_status)
+                .post(integrations::todoist_connect)
+                .delete(integrations::todoist_disconnect),
+        )
+        .route(
+            "/api/integrations/todoist/search",
+            post(integrations::todoist_search),
+        )
+        .route(
+            "/api/integrations/render",
+            get(integrations::render_status)
+                .post(integrations::render_connect)
+                .delete(integrations::render_disconnect),
+        )
+        .route(
+            "/api/integrations/cloudflare",
+            get(integrations::cloudflare_status)
+                .post(integrations::cloudflare_connect)
+                .delete(integrations::cloudflare_disconnect),
+        )
+        .route(
+            "/api/integrations/vercel",
+            get(integrations::vercel_status).delete(integrations::vercel_disconnect),
+        )
+        .route("/api/integrations/oauth", post(integration_oauth::start))
+        .route(
+            "/api/integrations/oauth/config/{service}",
+            get(integration_oauth::client_config).post(integration_oauth::save_client_config),
+        )
+        .route(
+            "/api/integrations/oauth/callback",
+            get(integration_oauth::callback),
+        )
+        .route(
+            "/api/integrations/oauth/accounts/{service}",
+            get(integration_oauth::accounts),
+        )
+        .route(
+            "/api/integrations/oauth/accounts/{service}/{account_id}",
+            delete(integration_oauth::disconnect_account),
+        )
+        .route(
+            "/api/integrations/oauth/{id}",
+            get(integration_oauth::status).delete(integration_oauth::cancel),
         )
         .route("/api/fs/list", get(routes::fs_list))
         .route("/api/fs/read", get(routes::fs_read))
