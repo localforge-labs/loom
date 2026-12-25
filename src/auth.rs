@@ -248,7 +248,7 @@ pub async fn start_external_google_link(
     let Some(account_id) = account.get("id").and_then(Value::as_str) else {
         return Err(auth_error(
             StatusCode::UNAUTHORIZED,
-            "Sign in with your existing Loom account before connecting Google.",
+            "Sign in with your existing CrewBot account before connecting Google.",
         ));
     };
     if account
@@ -258,7 +258,7 @@ pub async fn start_external_google_link(
     {
         return Err(auth_error(
             StatusCode::CONFLICT,
-            "Google is already connected to this Loom account.",
+            "Google is already connected to this CrewBot account.",
         ));
     }
 
@@ -344,7 +344,7 @@ pub async fn complete_external_oauth_handoff(
     {
         return Err(auth_error(
             StatusCode::BAD_REQUEST,
-            "Google sign-in could not be confirmed. Return to Loom and try again.",
+            "Google sign-in could not be confirmed. Return to CrewBot and try again.",
         ));
     }
     let now = Instant::now();
@@ -357,20 +357,20 @@ pub async fn complete_external_oauth_handoff(
     let Some(handoff) = handoffs.get_mut(&input.state) else {
         return Err(auth_error(
             StatusCode::NOT_FOUND,
-            "Google sign-in expired. Return to Loom and try again.",
+            "Google sign-in expired. Return to CrewBot and try again.",
         ));
     };
     if handoff.expires_at <= now {
         handoffs.remove(&input.state);
         return Err(auth_error(
             StatusCode::GONE,
-            "Google sign-in expired. Return to Loom and try again.",
+            "Google sign-in expired. Return to CrewBot and try again.",
         ));
     }
     if handoff.verifier.is_some() {
         return Err(auth_error(
             StatusCode::CONFLICT,
-            "Google sign-in was already received. Return to Loom to continue.",
+            "Google sign-in was already received. Return to CrewBot to continue.",
         ));
     }
     handoff.verifier = Some(input.verifier);
@@ -449,14 +449,14 @@ pub async fn poll_external_oauth_handoff(
     if account.is_null() {
         return Err(auth_error(
             StatusCode::UNAUTHORIZED,
-            "Loom could not confirm the Google account session. Please try again.",
+            "CrewBot could not confirm the Google account session. Please try again.",
         ));
     }
     if let Some(expected_account_id) = expected_account_id {
         if account.get("id").and_then(Value::as_str) != Some(expected_account_id.as_str()) {
             return Err(auth_error(
                 StatusCode::UNAUTHORIZED,
-                "Google was not connected to the Loom account that started this request.",
+                "Google was not connected to the CrewBot account that started this request.",
             ));
         }
         let google_is_connected = account
@@ -516,11 +516,12 @@ async fn current_account(st: &AppState) -> Result<Value, ApiError> {
     Ok(json!({
         "id": user.get("id").and_then(Value::as_str).unwrap_or_default(),
         "email": user.get("email").and_then(Value::as_str).unwrap_or_default(),
+        "email_verified": user.get("emailVerified").and_then(Value::as_bool).unwrap_or(false),
         "name": user.get("name").and_then(Value::as_str).unwrap_or_default(),
         "image": user.get("image").and_then(Value::as_str),
         "created_at": 0,
         "profile_sync_available": true,
-        "auth_source": "loom",
+        "auth_source": "crewbot",
         "linked_providers": linked_providers,
     }))
 }
@@ -575,7 +576,7 @@ pub async fn data_api_token(State(st): State<Arc<AppState>>) -> Result<Json<Valu
     if !response.status().is_success() {
         return Err(auth_error(
             StatusCode::UNAUTHORIZED,
-            "Sign in to your Loom account before syncing server links.",
+            "Sign in to your CrewBot account before syncing server links.",
         ));
     }
     let data: Value = response.json().await.map_err(|_| {
@@ -587,7 +588,7 @@ pub async fn data_api_token(State(st): State<Arc<AppState>>) -> Result<Json<Valu
     let Some(token) = data.get("token").and_then(Value::as_str) else {
         return Err(auth_error(
             StatusCode::UNAUTHORIZED,
-            "Sign in to your Loom account before syncing server links.",
+            "Sign in to your CrewBot account before syncing server links.",
         ));
     };
     Ok(Json(json!({ "token": token })))
@@ -624,14 +625,14 @@ pub async fn update_profile(
             .get("message")
             .and_then(Value::as_str)
             .or_else(|| data.get("error").and_then(Value::as_str))
-            .unwrap_or("Your Loom profile could not be saved.");
+            .unwrap_or("Your CrewBot profile could not be saved.");
         return Err(auth_error(StatusCode::BAD_GATEWAY, message));
     }
     let account = current_account(&st).await?;
     if account.is_null() {
         return Err(auth_error(
             StatusCode::UNAUTHORIZED,
-            "Your Loom session ended before the profile could be confirmed.",
+            "Your CrewBot session ended before the profile could be confirmed.",
         ));
     }
     save_cookie_store(&st)?;
@@ -670,7 +671,7 @@ pub async fn sign_up(
     {
         return Err(auth_error(
             StatusCode::BAD_REQUEST,
-            "Choose a valid image for your Loom profile.",
+            "Choose a valid image for your CrewBot profile.",
         ));
     }
     let name = if input.name.trim().is_empty() {
@@ -762,7 +763,7 @@ pub async fn sign_out(State(st): State<Arc<AppState>>) -> Result<Json<Value>, Ap
 }
 
 fn cloud_info() -> Value {
-    let url = db::env_var("LOOM_CLOUD_URL")
+    let url = db::env_var("CREWBOT_CLOUD_URL")
         .map(|u| u.trim().trim_end_matches('/').to_string())
         .filter(|u| !u.is_empty());
     match url {
@@ -801,7 +802,7 @@ pub async fn server_info(State(st): State<Arc<AppState>>) -> Result<Json<Value>,
         .filter(|value| value.is_string())
         .cloned()
         .unwrap_or(Value::Null);
-    let public_url = std::env::var("LOOM_PUBLIC_URL").ok();
+    let public_url = std::env::var("CREWBOT_PUBLIC_URL").ok();
 
     Ok(Json(json!({
         "instance_id": instance_id,

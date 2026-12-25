@@ -93,7 +93,7 @@ function UsageUnavailableCard({ provider }: { provider: Provider }) {
       <div
         className="relative size-16 shrink-0"
         role="img"
-        aria-label={`${provider.name}: account usage not reported to Loom`}
+        aria-label={`${provider.name}: account usage not reported to CrewBot`}
       >
         <svg viewBox="0 0 64 64" className="size-full -rotate-90" aria-hidden="true">
           <circle cx="32" cy="32" r="27" fill="none" stroke="currentColor" strokeWidth="5" className="text-muted/70" />
@@ -108,7 +108,7 @@ function UsageUnavailableCard({ provider }: { provider: Provider }) {
           <Badge variant="secondary">Usage not reported</Badge>
         </div>
         <p className="mt-1 text-sm text-muted-foreground">
-          Loom does not receive usage limits for this provider.
+          CrewBot does not receive usage limits for this provider.
         </p>
       </div>
     </div>
@@ -195,7 +195,7 @@ export default function UsagePage({
     : null;
   const apiKeyProviders = providers.filter((provider) => provider.auth_mode !== "chatgpt" && provider.has_key);
   const visibleError = /codex|app server/i.test(error)
-    ? "Loom could not read plan limits from the local account session. Check that the account is signed in for usage access, then try again."
+    ? "CrewBot could not read plan limits from the local account session. Check that the account is signed in for usage access, then try again."
     : error;
 
   return (
@@ -238,7 +238,7 @@ export default function UsagePage({
             </div>
             <h2 className="mt-4 text-base font-semibold">Connect a ChatGPT account</h2>
             <p className="mt-1 max-w-xl text-sm text-muted-foreground">
-              Loom shows the plan limits available from your linked ChatGPT account. This connection is separate from the API-key providers used by Agents.
+              CrewBot shows the plan limits available from your linked ChatGPT account. This connection is separate from the API-key providers used by Agents.
             </p>
             <Button size="sm" className="mt-4" onClick={onOpenProviders}>Open Providers &amp; Agents</Button>
           </div>
@@ -340,7 +340,7 @@ export default function UsagePage({
             <section className="rounded-xl border border-border bg-muted/30 p-4 text-sm text-muted-foreground">
               <p className="font-medium text-foreground">About these numbers</p>
               <p className="mt-1">
-                The linked ChatGPT plan reports quota windows. Loom does not receive comparable usage or billing data from the other API-key providers, so their usage is marked unavailable.
+                The linked ChatGPT plan reports quota windows. CrewBot does not receive comparable usage or billing data from the other API-key providers, so their usage is marked unavailable.
               </p>
             </section>
           </>
@@ -350,7 +350,7 @@ export default function UsagePage({
           <div>
             <h2 className="text-sm font-semibold">Other providers</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              Usage limits depend on each provider. Loom does not currently receive quota data for these connections.
+              Usage limits depend on each provider. CrewBot does not currently receive quota data for these connections.
             </p>
           </div>
           {apiKeyProviders.length ? (

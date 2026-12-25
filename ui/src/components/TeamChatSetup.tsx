@@ -152,7 +152,7 @@ export default function TeamChatSetup({
               </div>
               {agents.length === 0 ? (
                 <div className="rounded-lg border border-dashed border-border px-4 py-6 text-center">
-                  <AgentAvatar name="Agent" size={24} animated={false} className="mx-auto mb-2" />
+                  <AgentAvatar name="Agent" size={24} className="mx-auto mb-2" />
                   <div className="text-sm font-medium">No Agents available yet</div>
                   <p className="mt-1 text-sm text-muted-foreground">Add an Agent in Providers and Agents, then return here.</p>
                 </div>

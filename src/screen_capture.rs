@@ -3,7 +3,7 @@
 //! Frames stay in memory. The capture worker keeps the latest captured JPEG,
 //! reusing it when a new sample contains identical pixels, plus a small,
 //! temporary set of frames actually sent to a model for input validation. The
-//! session stops when the user stops it, Loom exits, or the safety timeout
+//! session stops when the user stops it, CrewBot exits, or the safety timeout
 //! expires. A separately granted desktop-control lease is revoked on stop.
 
 #[cfg(target_os = "linux")]
@@ -413,7 +413,7 @@ impl ScreenCaptureManager {
         desktop_control_enabled: bool,
     ) -> Result<ScreenSessionStatus, String> {
         if !self.supported() {
-            return Err("Screen capture is not supported in this Loom environment.".into());
+            return Err("Screen capture is not supported in this CrewBot environment.".into());
         }
         if desktop_control_enabled && !self.desktop_control_supported() {
             return Err("Desktop control is unavailable on this desktop. Screen sharing can still run in read-only mode.".into());
@@ -491,7 +491,7 @@ impl ScreenCaptureManager {
         let (stop_tx, stop_rx) = mpsc::channel();
         let (control_tx, control_rx) = mpsc::channel();
         let worker = thread::Builder::new()
-            .name("loom-screen-capture".into())
+            .name("crewbot-screen-capture".into())
             .spawn(move || {
                 capture_worker(
                     worker_status,
@@ -1056,7 +1056,7 @@ fn spawn_desktop_input_worker(
     let (action_tx, action_rx) = mpsc::channel::<ControlRequest>();
     let (ready_tx, ready_rx) = mpsc::channel::<Result<(), String>>();
     thread::Builder::new()
-        .name("loom-desktop-input".into())
+        .name("crewbot-desktop-input".into())
         .spawn(move || {
             #[cfg(target_os = "linux")]
             if let Some(input) = portal_input {
@@ -1104,7 +1104,7 @@ fn spawn_desktop_input_worker(
                 Ok(Ok(enigo)) => enigo,
                 Ok(Err(error)) => {
                     let _ = ready_tx.send(Err(format!(
-                        "Could not initialize desktop input. Check Loom's Accessibility or input permission: {error}"
+                        "Could not initialize desktop input. Check CrewBot's Accessibility or input permission: {error}"
                     )));
                     return;
                 }
@@ -1135,7 +1135,7 @@ fn spawn_desktop_input_worker(
                     Ok(position) => position,
                     Err(error) => {
                         let message = format!(
-                            "Desktop control paused because Loom could not monitor the system pointer: {error}"
+                            "Desktop control paused because CrewBot could not monitor the system pointer: {error}"
                         );
                         pause_desktop_control(&status, &message);
                         let _ = request.reply.send(Err(message));
@@ -1181,7 +1181,7 @@ fn spawn_desktop_input_worker(
                             }
                             Err(error) => {
                                 let message = format!(
-                                    "Desktop control paused because Loom could not monitor the system pointer after input: {error}. The last input may already have been sent."
+                                    "Desktop control paused because CrewBot could not monitor the system pointer after input: {error}. The last input may already have been sent."
                                 );
                                 pause_desktop_control(&status, &message);
                                 let _ = request.reply.send(Err(message));
@@ -1715,7 +1715,7 @@ fn open_portal_video_capture(
         .unwrap_or((0, 0));
     let cursor_position_for_worker = cursor_position.clone();
     let worker = match thread::Builder::new()
-        .name("loom-pipewire-capture".into())
+        .name("crewbot-pipewire-capture".into())
         .spawn(move || {
             portal_pipewire_worker(
                 remote,
@@ -1864,7 +1864,7 @@ fn portal_pipewire_worker(
             .map_err(|error| format!("Could not connect to the screen stream: {error}"))?;
         let stream = StreamRc::new(
             core,
-            "Loom Screen Session",
+            "CrewBot Screen Session",
             properties::properties! {
                 *MEDIA_TYPE => "Video",
                 *MEDIA_CATEGORY => "Capture",
@@ -1885,7 +1885,7 @@ fn portal_pipewire_worker(
                 };
                 if media_type == MediaType::Video && subtype == MediaSubtype::Raw {
                     if let Err(error) = format.parse(param) {
-                        eprintln!("Loom screen format negotiation failed: {error}");
+                        eprintln!("CrewBot screen format negotiation failed: {error}");
                     }
                 }
             })

@@ -145,7 +145,7 @@ export default function TeamChatSettingsDrawer({
   return (
     <aside
       aria-label="Team chat settings"
-      className="loom-agent-settings-panel flex min-w-0 shrink-0 flex-col overflow-hidden bg-background"
+      className="crewbot-agent-settings-panel flex min-w-0 shrink-0 flex-col overflow-hidden bg-background"
     >
       <div className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-3">
         <TeamChatIcon name={icon} color={color} size={16} />

@@ -1,4 +1,4 @@
-//! Headless Loom server mode and its network access guard.
+//! Headless CrewBot server mode and its network access guard.
 
 use axum::{
     extract::{Request, State},
@@ -25,40 +25,42 @@ pub struct ServeOptions {
 
 impl ServeOptions {
     pub fn parse(args: &[String]) -> anyhow::Result<Self> {
-        let mut host = env::var("LOOM_SERVER_HOST").unwrap_or_else(|_| DEFAULT_HOST.to_string());
-        let mut port = env::var("LOOM_SERVER_PORT")
+        let mut host = env::var("CREWBOT_SERVER_HOST").unwrap_or_else(|_| DEFAULT_HOST.to_string());
+        let mut port = env::var("CREWBOT_SERVER_PORT")
             .ok()
             .map(|value| value.parse::<u16>())
             .transpose()?
             .unwrap_or(DEFAULT_PORT);
-        let mut public_url = env::var("LOOM_PUBLIC_URL").ok();
+        let mut public_url = env::var("CREWBOT_PUBLIC_URL").ok();
 
         let mut index = 0;
         while index < args.len() {
             let flag = args[index].as_str();
             let value = args.get(index + 1).ok_or_else(|| {
-                anyhow::anyhow!("Missing value for {flag}. Run `loom serve --help` for usage.")
+                anyhow::anyhow!("Missing value for {flag}. Run `crewbot serve --help` for usage.")
             })?;
             match flag {
                 "--host" => host = value.clone(),
                 "--port" => port = value.parse::<u16>()?,
                 "--public-url" => public_url = Some(value.clone()),
                 _ => anyhow::bail!(
-                    "Unknown server option {flag}. Run `loom serve --help` for usage."
+                    "Unknown server option {flag}. Run `crewbot serve --help` for usage."
                 ),
             }
             index += 2;
         }
 
         let host = host.parse::<IpAddr>().map_err(|_| {
-            anyhow::anyhow!("LOOM_SERVER_HOST must be an IP address, such as 0.0.0.0 or 127.0.0.1.")
+            anyhow::anyhow!(
+                "CREWBOT_SERVER_HOST must be an IP address, such as 0.0.0.0 or 127.0.0.1."
+            )
         })?;
-        let token = match env::var("LOOM_SERVER_TOKEN") {
+        let token = match env::var("CREWBOT_SERVER_TOKEN") {
             Ok(token) => token,
             Err(_) => {
-                let token_file = env::var("LOOM_SERVER_TOKEN_FILE").map_err(|_| {
+                let token_file = env::var("CREWBOT_SERVER_TOKEN_FILE").map_err(|_| {
                     anyhow::anyhow!(
-                        "Set LOOM_SERVER_TOKEN or LOOM_SERVER_TOKEN_FILE before starting server mode."
+                        "Set CREWBOT_SERVER_TOKEN or CREWBOT_SERVER_TOKEN_FILE before starting server mode."
                     )
                 })?;
                 std::fs::read_to_string(token_file)?
@@ -67,18 +69,18 @@ impl ServeOptions {
         let token = token.trim().to_string();
         if token.len() < MIN_TOKEN_LENGTH {
             anyhow::bail!(
-                "LOOM_SERVER_TOKEN must be at least {MIN_TOKEN_LENGTH} characters. Generate one with `openssl rand -hex 32`."
+                "CREWBOT_SERVER_TOKEN must be at least {MIN_TOKEN_LENGTH} characters. Generate one with `openssl rand -hex 32`."
             );
         }
 
         let public_url = public_url
             .map(|value| parse_public_url(&value))
             .transpose()?;
-        let name = env::var("LOOM_SERVER_NAME")
+        let name = env::var("CREWBOT_SERVER_NAME")
             .ok()
             .map(|value| value.trim().to_string())
             .filter(|value| !value.is_empty())
-            .unwrap_or_else(|| "Loom Server".to_string());
+            .unwrap_or_else(|| "CrewBot Server".to_string());
 
         Ok(Self {
             host,
@@ -101,21 +103,21 @@ pub fn parse_public_url(value: &str) -> anyhow::Result<Url> {
         || url.fragment().is_some()
     {
         anyhow::bail!(
-            "LOOM_PUBLIC_URL must be an HTTP(S) origin, for example https://loom.example.com."
+            "CREWBOT_PUBLIC_URL must be an HTTP(S) origin, for example https://crewbot.example.com."
         );
     }
     Ok(url)
 }
 
 pub fn app_origin() -> String {
-    if let Ok(configured) = env::var("LOOM_PUBLIC_URL") {
+    if let Ok(configured) = env::var("CREWBOT_PUBLIC_URL") {
         if let Ok(url) = parse_public_url(&configured) {
             return url.origin().ascii_serialization();
         }
     }
-    let port = env::var("LOOM_SERVER_PORT")
+    let port = env::var("CREWBOT_SERVER_PORT")
         .ok()
-        .or_else(|| env::var("LOOM_PORT").ok())
+        .or_else(|| env::var("CREWBOT_PORT").ok())
         .and_then(|value| value.parse::<u16>().ok())
         .unwrap_or(DEFAULT_PORT);
     format!("http://127.0.0.1:{port}")
@@ -124,7 +126,7 @@ pub fn app_origin() -> String {
 /// Origin used by the desktop UI itself. Unlike `app_origin`, this never
 /// prefers the public URL configured for a headless server.
 pub fn desktop_app_origin() -> String {
-    let port = env::var("LOOM_PORT")
+    let port = env::var("CREWBOT_PORT")
         .ok()
         .and_then(|value| value.parse::<u16>().ok())
         .unwrap_or(DEFAULT_PORT);
@@ -132,22 +134,22 @@ pub fn desktop_app_origin() -> String {
 }
 
 pub fn neon_auth_origin() -> &'static str {
-    // Requests to Neon Auth originate from Loom's backend process. Keep this
+    // Requests to Neon Auth originate from CrewBot's backend process. Keep this
     // on the already trusted loopback origin rather than trusting a forwarded
     // Host header or requiring a registry deployment to edit Neon Auth config.
     "http://127.0.0.1:8787"
 }
 
 pub fn server_name() -> String {
-    env::var("LOOM_SERVER_NAME")
+    env::var("CREWBOT_SERVER_NAME")
         .ok()
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| "Loom Server".to_string())
+        .unwrap_or_else(|| "CrewBot Server".to_string())
 }
 
 pub fn is_headless() -> bool {
-    env::var("LOOM_HEADLESS").is_ok_and(|value| value == "1")
+    env::var("CREWBOT_HEADLESS").is_ok_and(|value| value == "1")
 }
 
 pub fn instance_id() -> std::io::Result<String> {
@@ -160,7 +162,7 @@ pub fn instance_id() -> std::io::Result<String> {
             if uuid::Uuid::parse_str(id).is_err() {
                 return Err(Error::new(
                     ErrorKind::InvalidData,
-                    "Loom server identity file is invalid.",
+                    "CrewBot server identity file is invalid.",
                 ));
             }
             Ok(id.to_string())
@@ -226,12 +228,12 @@ pub async fn require_auth(
 
     let mut response = (
         StatusCode::UNAUTHORIZED,
-        "Loom server authentication is required.",
+        "CrewBot server authentication is required.",
     )
         .into_response();
     response.headers_mut().insert(
         header::WWW_AUTHENTICATE,
-        HeaderValue::from_static("Basic realm=\"Loom Server\", charset=\"UTF-8\""),
+        HeaderValue::from_static("Basic realm=\"CrewBot Server\", charset=\"UTF-8\""),
     );
     response
 }
@@ -249,7 +251,7 @@ fn basic_auth_matches(authorization: &str, token: &str) -> bool {
     let Some((username, password)) = credentials.split_once(':') else {
         return false;
     };
-    username == "loom" && constant_time_equal(password.as_bytes(), token.as_bytes())
+    username == "crewbot" && constant_time_equal(password.as_bytes(), token.as_bytes())
 }
 
 fn constant_time_equal(left: &[u8], right: &[u8]) -> bool {
@@ -268,18 +270,18 @@ mod tests {
     #[test]
     fn public_url_accepts_only_an_origin() {
         assert_eq!(
-            parse_public_url("https://loom.example.com/")
+            parse_public_url("https://crewbot.example.com/")
                 .unwrap()
                 .origin()
                 .ascii_serialization(),
-            "https://loom.example.com"
+            "https://crewbot.example.com"
         );
         for value in [
-            "ftp://loom.example.com",
-            "https://user:secret@loom.example.com",
-            "https://loom.example.com/path",
-            "https://loom.example.com?token=x",
-            "https://loom.example.com/#fragment",
+            "ftp://crewbot.example.com",
+            "https://user:secret@crewbot.example.com",
+            "https://crewbot.example.com/path",
+            "https://crewbot.example.com?token=x",
+            "https://crewbot.example.com/#fragment",
         ] {
             assert!(parse_public_url(value).is_err(), "{value}");
         }
@@ -287,9 +289,9 @@ mod tests {
 
     #[test]
     fn basic_auth_requires_the_fixed_user_and_matching_token() {
-        let accepted = STANDARD.encode("loom:a long random token value");
+        let accepted = STANDARD.encode("crewbot:a long random token value");
         let other_user = STANDARD.encode("admin:a long random token value");
-        let wrong_token = STANDARD.encode("loom:a long random token values");
+        let wrong_token = STANDARD.encode("crewbot:a long random token values");
         assert!(basic_auth_matches(
             &format!("Basic {accepted}"),
             "a long random token value"

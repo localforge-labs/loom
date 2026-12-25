@@ -61,7 +61,7 @@ export default function BrowserHandoffCard({
       <CardContent className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant={resolved ? "outline" : "secondary"}>
-            {resolved ? actionLabel[handoff.action!] : "Your turn in Loom Browser"}
+            {resolved ? actionLabel[handoff.action!] : "Your turn in CrewBot Browser"}
           </Badge>
           <span className="text-sm font-medium">{handoff.agent_name} needs your help</span>
           <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground" title={preview.url}>{preview.title || preview.url}</span>

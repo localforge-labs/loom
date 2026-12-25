@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Increment Loom's release version and build number together."""
+"""Increment CrewBot's release version and build number together."""
 
 import json
 import re
@@ -17,7 +17,7 @@ def main() -> int:
     cargo = cargo_file.read_text()
     match = re.search(r'(?m)^version = "(\d+)\.(\d+)\.(\d+)"$', cargo)
     if not match:
-        print("Could not read the Loom package version from Cargo.toml.", file=sys.stderr)
+        print("Could not read the CrewBot package version from Cargo.toml.", file=sys.stderr)
         return 1
 
     major, minor, patch = map(int, match.groups())
@@ -43,11 +43,11 @@ def main() -> int:
         print("Could not read Cargo.lock.", file=sys.stderr)
         return 1
     lock_match = re.search(
-        r'(?m)(^\[\[package\]\]\nname = "loom"\nversion = ")[^\"]+("$)',
+        r'(?m)(^\[\[package\]\]\nname = "crewbot"\nversion = ")[^\"]+("$)',
         lock,
     )
     if not lock_match:
-        print("Could not find Loom's package entry in Cargo.lock.", file=sys.stderr)
+        print("Could not find CrewBot's package entry in Cargo.lock.", file=sys.stderr)
         return 1
     lock = (
         lock[: lock_match.start()]
@@ -72,7 +72,7 @@ def main() -> int:
     for path, contents in json_updates:
         path.write_text(contents)
 
-    print(f"Loom {version}, build {build_number}")
+    print(f"CrewBot {version}, build {build_number}")
     return 0
 
 

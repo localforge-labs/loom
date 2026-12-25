@@ -6,7 +6,7 @@ RUN npm ci --no-audit --no-fund
 COPY ui/ ./
 RUN npm run build
 
-FROM rust:1-bookworm AS loom-build
+FROM rust:1-bookworm AS crewbot-build
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
@@ -40,19 +40,19 @@ RUN apt-get update \
         libwebkit2gtk-4.1-0 \
         libxdo3 \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --create-home --home-dir /home/loom --uid 10001 loom \
+    && useradd --system --create-home --home-dir /home/crewbot --uid 10001 crewbot \
     && mkdir -p /config /data \
-    && chown -R loom:loom /config /data
+    && chown -R crewbot:crewbot /config /data
 
-COPY --from=loom-build /work/target/release/loom /usr/local/bin/loom
+COPY --from=crewbot-build /work/target/release/crewbot /usr/local/bin/crewbot
 
-ENV HOME=/home/loom \
+ENV HOME=/home/crewbot \
     XDG_CONFIG_HOME=/config \
     XDG_DATA_HOME=/data
 
-USER loom
+USER crewbot
 EXPOSE 8787
 HEALTHCHECK --interval=30s --timeout=3s --start-period=20s --retries=3 \
     CMD curl --fail --silent http://127.0.0.1:8787/healthz || exit 1
 
-ENTRYPOINT ["loom", "serve"]
+ENTRYPOINT ["crewbot", "serve"]

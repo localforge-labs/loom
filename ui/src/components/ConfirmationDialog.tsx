@@ -60,7 +60,7 @@ export default function ConfirmationDialog({
 
   return (
     <div
-      className="loom-dialog-backdrop fixed inset-0 z-[100] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+      className="crewbot-dialog-backdrop fixed inset-0 z-[100] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
       role="presentation"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !busy) onCancel();
@@ -73,7 +73,7 @@ export default function ConfirmationDialog({
         aria-labelledby="sidebar-confirm-title"
         aria-describedby="sidebar-confirm-description"
         tabIndex={-1}
-        className="loom-dialog-panel w-full max-w-md rounded-2xl border border-border bg-popover p-5 text-popover-foreground shadow-2xl outline-none"
+        className="crewbot-dialog-panel w-full max-w-md rounded-2xl border border-border bg-popover p-5 text-popover-foreground shadow-2xl outline-none"
       >
         <h2 id="sidebar-confirm-title" className="text-base font-semibold">{title}</h2>
         <div id="sidebar-confirm-description" className="mt-2 text-sm text-muted-foreground">{description}</div>

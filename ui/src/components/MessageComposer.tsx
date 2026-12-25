@@ -146,7 +146,7 @@ const MessageComposer = memo(function MessageComposer({
     recognition.onerror = (event) => {
       setVoiceListening(false);
       setVoiceError(event.error === "not-allowed"
-        ? "Microphone access was denied. Allow it in Loom's webview settings or keep typing."
+        ? "Microphone access was denied. Allow it in CrewBot's webview settings or keep typing."
         : "Voice input stopped. You can keep typing here.");
     };
     recognition.onend = () => {
@@ -249,7 +249,7 @@ const MessageComposer = memo(function MessageComposer({
 
   return (
     <div>
-      <InputGroup className={`loom-chat-composer ${emptyComposer ? "loom-chat-composer--empty" : ""} ${composerExpanded ? "loom-chat-composer--expanded rounded-2xl items-end" : "rounded-full items-center"}`}>
+      <InputGroup className={`crewbot-chat-composer ${emptyComposer ? "crewbot-chat-composer--empty" : ""} ${composerExpanded ? "crewbot-chat-composer--expanded rounded-2xl items-end" : "rounded-full items-center"}`}>
         <InputGroupAddon align="inline-start" className={`!ml-0 !mr-0 !p-0 w-[52px] shrink-0 justify-center ${composerExpanded ? "self-end" : "self-center"}`}>
           {attachmentMenu}
         </InputGroupAddon>

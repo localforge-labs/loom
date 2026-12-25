@@ -204,13 +204,13 @@ export default function LocalProcessesDrawer({
     socket.onopen = () => {
       fit.fit();
       terminal.focus();
-      terminal.write("\x1b[90mLoom Terminal · interactive shell\x1b[0m\r\n");
+      terminal.write("\x1b[90mCrewBot Terminal · interactive shell\x1b[0m\r\n");
     };
     socket.onmessage = (event) => {
       if (event.data instanceof ArrayBuffer) terminal.write(new Uint8Array(event.data));
       else if (typeof event.data === "string") terminal.write(event.data);
     };
-    socket.onerror = () => terminal.write("\r\n\x1b[31mThe terminal connection failed. Close and reopen Loom Terminal.\x1b[0m\r\n");
+    socket.onerror = () => terminal.write("\r\n\x1b[31mThe terminal connection failed. Close and reopen CrewBot Terminal.\x1b[0m\r\n");
     socket.onclose = () => terminal.write("\r\n\x1b[90mTerminal session closed.\x1b[0m\r\n");
     const dataSubscription = terminal.onData((data) => {
       if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "input", data }));
@@ -331,7 +331,7 @@ export default function LocalProcessesDrawer({
 
   return (
     <div
-      className="loom-dialog-backdrop fixed inset-0 z-[80] flex bg-background"
+      className="crewbot-dialog-backdrop fixed inset-0 z-[80] flex bg-background"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -397,7 +397,7 @@ export default function LocalProcessesDrawer({
                   <option value="">For me</option>
                   {agents.map((agent) => <option key={agent.id} value={agent.id}>For {agent.name}</option>)}
                 </select>
-                <p className="text-[10px] leading-relaxed text-muted-foreground">Background jobs keep bounded output logs and stop when Loom closes.</p>
+                <p className="text-[10px] leading-relaxed text-muted-foreground">Background jobs keep bounded output logs and stop when CrewBot closes.</p>
                 <Button type="submit" size="sm" disabled={!command.trim() || starting} className="w-full">
                   {starting ? <Loader2 className="animate-spin" /> : <Play />} Start
                 </Button>

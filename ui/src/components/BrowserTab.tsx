@@ -99,7 +99,7 @@ export default function BrowserTab({
   };
 
   return (
-    <main className="loom-page-transition relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-background">
+    <main className="crewbot-page-transition relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-background">
       <div className="flex min-h-12 shrink-0 items-center gap-1.5 border-b border-border px-2">
         <Button variant="ghost" size="icon-sm" disabled={!state.open} onClick={() => void run(() => onHistory("back"))} title="Back" aria-label="Back">
           <ArrowLeft />
@@ -144,14 +144,14 @@ export default function BrowserTab({
         >
           <ExternalLink />
         </Button>
-        <Button variant="ghost" size="icon-sm" onClick={onLeave} title="Return to Loom" aria-label="Return to Loom">
+        <Button variant="ghost" size="icon-sm" onClick={onLeave} title="Return to CrewBot" aria-label="Return to CrewBot">
           <X />
         </Button>
       </div>
       {error && <div role="alert" className="shrink-0 border-b border-destructive/30 bg-destructive/5 px-4 py-2 text-sm text-destructive">{error}</div>}
       {!desktop && (
         <div className="shrink-0 border-b border-border bg-muted/30 px-4 py-2 text-xs text-muted-foreground">
-          Loom Browser is available in the Loom desktop app.
+          CrewBot Browser is available in the CrewBot desktop app.
         </div>
       )}
       <div ref={viewportRef} className="relative min-h-0 flex-1 bg-background">
@@ -161,7 +161,7 @@ export default function BrowserTab({
               <Globe2 className="size-6" />
             </div>
             <div className="space-y-1">
-              <h2 className="text-sm font-medium">Loom Browser</h2>
+              <h2 className="text-sm font-medium">CrewBot Browser</h2>
               <p className="max-w-sm text-sm text-muted-foreground">Open a public website here. Your chat stays in its own tab.</p>
             </div>
           </div>

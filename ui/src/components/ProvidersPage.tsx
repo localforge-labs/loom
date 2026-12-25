@@ -31,8 +31,8 @@ import AgentAvatar from "./AgentAvatar";
 import AgentAvatarPicker from "./AgentAvatarPicker";
 import {
   DEFAULT_AGENT_AVATAR_STYLE,
-  DEFAULT_AGENT_YARN_COLOR,
-  normalizeYarnColor,
+  DEFAULT_AGENT_FACE_COLOR,
+  normalizeFaceColor,
 } from "./agentAvatars";
 import DirectoryItemCard from "./DirectoryItemCard";
 import ConfirmationDialog from "./ConfirmationDialog";
@@ -141,29 +141,31 @@ export default function ProvidersPage({
   return (
     <div className="flex h-full min-h-0 flex-col">
       {mode.kind === "list" && (
-        <div className="loom-workspace-tabs" role="tablist" aria-label="Providers and agents">
-          <button
-            type="button"
-            role="tab"
-            id="providers-tab"
-            aria-selected={activeTab === "providers"}
-            aria-controls="providers-panel"
-            onClick={() => onNavigate("#/providers")}
-            className={`loom-workspace-tab ${activeTab === "providers" ? "is-selected" : ""}`}
-          >
-            Providers
-          </button>
-          <button
-            type="button"
-            role="tab"
-            id="agents-tab"
-            aria-selected={activeTab === "agents"}
-            aria-controls="agents-panel"
-            onClick={() => onNavigate("#/agents")}
-            className={`loom-workspace-tab ${activeTab === "agents" ? "is-selected" : ""}`}
-          >
-            Agents
-          </button>
+        <div className="crewbot-workspace-tabs-wrap">
+          <div className="crewbot-workspace-tabs" role="tablist" aria-label="Providers and agents">
+            <button
+              type="button"
+              role="tab"
+              id="providers-tab"
+              aria-selected={activeTab === "providers"}
+              aria-controls="providers-panel"
+              onClick={() => onNavigate("#/providers")}
+              className={`crewbot-workspace-tab ${activeTab === "providers" ? "is-selected" : ""}`}
+            >
+              Providers
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="agents-tab"
+              aria-selected={activeTab === "agents"}
+              aria-controls="agents-panel"
+              onClick={() => onNavigate("#/agents")}
+              className={`crewbot-workspace-tab ${activeTab === "agents" ? "is-selected" : ""}`}
+            >
+              Agents
+            </button>
+          </div>
         </div>
       )}
 
@@ -219,7 +221,7 @@ export default function ProvidersPage({
           {mode.kind === "agent" && (
             <AgentForm
               agent={state.agents.find((a) => a.id === mode.id)}
-              megathreadOnly={mode.id === "loom-megathread"}
+              megathreadOnly={mode.id === "crewbot-megathread"}
               providers={state.providers}
               defaultProvider={state.providers[0]?.id}
               backLabel={mode.id ? "Agent details" : "Agents"}
@@ -326,7 +328,7 @@ function ChatGPTPlanCard({ onRefresh }: {
       attemptIdRef.current = attempt.id;
       phase = "opening OpenAI sign-in in your default browser";
       await invoke("open_external_url", { url: attempt.url });
-      setMessage("Finish sign-in in your browser. Loom will update when it completes.");
+      setMessage("Finish sign-in in your browser. CrewBot will update when it completes.");
       phase = "waiting for the browser sign-in to finish";
       const deadline = Date.now() + attempt.timeout_seconds * 1000;
       while (!stoppedRef.current && Date.now() < deadline) {
@@ -341,7 +343,7 @@ function ChatGPTPlanCard({ onRefresh }: {
           phase = "loading available OpenAI models";
           const models = await api.providerModels(connectedAccount.provider_id);
           setMessage(models.live
-            ? `ChatGPT plan connected. Loom found ${models.models.length} available models.`
+            ? `ChatGPT plan connected. CrewBot found ${models.models.length} available models.`
             : `ChatGPT plan connected. Refresh models to retry: ${models.error || "the model list was unavailable"}`);
           await onRefresh();
           return;
@@ -356,9 +358,9 @@ function ChatGPTPlanCard({ onRefresh }: {
         const reason = getErrorMessage(cause);
         const localServiceFailure = /could not reach its local service|load failed/i.test(reason);
         setError(localServiceFailure && phase === "starting the local OpenAI sign-in request"
-          ? "Loom could not reach its local sign-in service. Restart Loom and try again."
+          ? "CrewBot could not reach its local sign-in service. Restart CrewBot and try again."
           : reason === "Load failed"
-          ? `Loom could not complete the sign-in while ${phase}. Check that Loom is running and that your default browser can open the OpenAI sign-in page, then retry.`
+          ? `CrewBot could not complete the sign-in while ${phase}. Check that CrewBot is running and that your default browser can open the OpenAI sign-in page, then retry.`
           : reason
             ? `Could not connect OpenAI while ${phase}: ${reason}`
             : `Could not connect OpenAI while ${phase}.`);
@@ -398,7 +400,7 @@ function ChatGPTPlanCard({ onRefresh }: {
             </div>
             <div>
               <h3 className="font-medium">ChatGPT plan</h3>
-              <p className="mt-1 text-sm text-muted-foreground">Connect your ChatGPT plan to use its supported models in Loom.</p>
+              <p className="mt-1 text-sm text-muted-foreground">Connect your ChatGPT plan to use its supported models in CrewBot.</p>
             </div>
           </div>
           {account?.connected ? (
@@ -421,7 +423,7 @@ function ChatGPTPlanCard({ onRefresh }: {
       {disconnectOpen && (
         <ConfirmationDialog
           title="Disconnect ChatGPT plan?"
-          description="Loom will remove the saved plan authorization on this computer. Agents using this provider will stop connecting until you sign in again."
+          description="CrewBot will remove the saved plan authorization on this computer. Agents using this provider will stop connecting until you sign in again."
           confirmLabel="Disconnect"
           busy={busy}
           error={error}
@@ -546,7 +548,7 @@ function OpenAiApiConnection({
             onChange={(event) => setApiKey(event.target.value)}
             onKeyDown={(event) => { if (event.key === "Enter") void save(); }}
           />
-          <p className="text-xs text-muted-foreground">The key stays in Loom’s local configuration. ChatGPT plan access is managed separately below.</p>
+          <p className="text-xs text-muted-foreground">The key stays in CrewBot’s local configuration. ChatGPT plan access is managed separately below.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button onClick={() => void save()} disabled={busy || testing}>
@@ -680,7 +682,7 @@ function ListView({
             <div className="flex items-center justify-between gap-3">
               <div>
                 <h2 className="text-lg font-medium">Connected providers</h2>
-                <p className="mt-1 text-sm text-muted-foreground">Providers with an API key saved in Loom.</p>
+                <p className="mt-1 text-sm text-muted-foreground">Providers with an API key saved in CrewBot.</p>
               </div>
             </div>
             {connectedProviders.length > 0 ? (
@@ -735,7 +737,7 @@ function ListView({
           {state.agents.length === 0 && (
             <Empty className="border border-border sm:col-span-2">
               <EmptyHeader>
-                <EmptyMedia variant="icon"><AgentAvatar name="Agent" size={20} animated={false} /></EmptyMedia>
+                <EmptyMedia variant="icon"><AgentAvatar name="Agent" size={20} /></EmptyMedia>
                 <EmptyTitle>No Agents yet</EmptyTitle>
                 <EmptyDescription>Add a provider first, then create an Agent.</EmptyDescription>
               </EmptyHeader>
@@ -1001,7 +1003,7 @@ function ProviderDetail({
             <CardContent className="space-y-4">
               <div>
                 <h3 className="text-sm font-medium">Connection</h3>
-                <p className="mt-1 text-sm text-muted-foreground">Loom uses this compatible endpoint for requests from its Agents.</p>
+                <p className="mt-1 text-sm text-muted-foreground">CrewBot uses this compatible endpoint for requests from its Agents.</p>
               </div>
               <div className="space-y-1">
                 <Label>API address</Label>
@@ -1017,7 +1019,7 @@ function ProviderDetail({
             <CardContent className="space-y-3">
               <div>
                 <h3 className="text-sm font-medium">Available models</h3>
-                <p className="mt-1 text-sm text-muted-foreground">{provider.models.length} {provider.models.length === 1 ? "model" : "models"} saved in Loom.</p>
+                <p className="mt-1 text-sm text-muted-foreground">{provider.models.length} {provider.models.length === 1 ? "model" : "models"} saved in CrewBot.</p>
               </div>
               {provider.models.length > 0 ? (
                 <div className="flex max-h-44 flex-wrap gap-1.5 overflow-y-auto">
@@ -1061,7 +1063,7 @@ function ProviderDetail({
       {disconnectOpen && (
         <ConfirmationDialog
           title="Disconnect ChatGPT plan?"
-          description="Loom will remove the saved plan authorization on this computer. Agents using this provider will stop connecting until you sign in again."
+          description="CrewBot will remove the saved plan authorization on this computer. Agents using this provider will stop connecting until you sign in again."
           confirmLabel="Disconnect"
           busy={disconnecting}
           error={disconnectError}
@@ -1132,7 +1134,7 @@ function AgentDetail({
           </div>
           <div className="flex flex-wrap gap-2">
             <Button onClick={onOpenAgent}><MessageSquare /> Open chat</Button>
-            {agent.id === "loom-megathread" && (
+            {agent.id === "crewbot-megathread" && (
               <Button variant="outline" onClick={onEdit}><Pencil /> Model settings</Button>
             )}
             {!agent.is_special && (
@@ -1145,12 +1147,12 @@ function AgentDetail({
             )}
           </div>
         </div>
-        {agent.is_special && agent.id === "loom-megathread" && (
+        {agent.is_special && agent.id === "crewbot-megathread" && (
           <p className="text-sm text-muted-foreground">
-            Choose the provider and model Loom Assistant uses. Its name and desktop behavior stay managed by Loom.
+            Choose the provider and model CrewBot Assistant uses. Its name and desktop behavior stay managed by CrewBot.
           </p>
         )}
-        {agent.is_special && agent.id !== "loom-megathread" && (
+        {agent.is_special && agent.id !== "crewbot-megathread" && (
           <p className="text-sm text-muted-foreground">
             This reserved Agent cannot join teams or be deleted. Open its chat to choose a provider and model in Agent settings.
           </p>
@@ -1188,7 +1190,7 @@ function AgentDetail({
       {confirmOpen && (
         <ConfirmationDialog
           title={`Delete ${agent.name}?`}
-          description="This permanently removes the Agent and its one-to-one chat history. Team chats stay saved, and Loom removes this Agent from team rosters."
+          description="This permanently removes the Agent and its one-to-one chat history. Team chats stay saved, and CrewBot removes this Agent from team rosters."
           confirmLabel="Delete Agent"
           busy={deleting}
           error={deleteError}
@@ -1378,7 +1380,7 @@ function ProviderForm({
               <div className="space-y-1">
                 <p className="text-sm font-medium">Connect account in your browser</p>
                 <p className="text-sm text-muted-foreground">
-                  OpenRouter will ask you to approve Loom and create a key for this app. The key is saved on this computer. If the browser handoff fails, you can add an API key below.
+                  OpenRouter will ask you to approve CrewBot and create a key for this app. The key is saved on this computer. If the browser handoff fails, you can add an API key below.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -1402,7 +1404,7 @@ function ProviderForm({
               {oauthError && <p className="text-sm text-destructive">{oauthError}</p>}
             </div>
           ) : (preset || provider) ? (
-            <p className="text-sm text-muted-foreground">Browser sign-in is supported only when a provider offers Loom a secure key-link flow. Create an API key in this provider’s dashboard and paste it below.</p>
+            <p className="text-sm text-muted-foreground">Browser sign-in is supported only when a provider offers CrewBot a secure key-link flow. Create an API key in this provider’s dashboard and paste it below.</p>
           ) : null}
           <div className="space-y-2">
             <Label htmlFor="provider-api-key">API key{supportsBrowserSignIn ? " fallback" : ""}</Label>
@@ -1468,7 +1470,7 @@ function AgentForm({
   const [model, setModel] = useState(agent?.model || "");
   const [prompt, setPrompt] = useState(agent?.system_prompt || "");
   const [temperature, setTemperature] = useState<number>(agent?.temperature ?? 0.7);
-  const [color, setColor] = useState(normalizeYarnColor(agent?.color || DEFAULT_AGENT_YARN_COLOR));
+  const [color, setColor] = useState(normalizeFaceColor(agent?.color || DEFAULT_AGENT_FACE_COLOR));
   const [avatarStyle, setAvatarStyle] = useState(agent?.avatar_style || DEFAULT_AGENT_AVATAR_STYLE);
   const [showReasoning, setShowReasoning] = useState(agent?.show_reasoning ?? false);
   const [saving, setSaving] = useState(false);
@@ -1529,7 +1531,7 @@ function AgentForm({
         <CardContent className="space-y-4">
           {megathreadOnly && (
             <div className="space-y-1">
-              <h2 className="text-lg font-semibold">Loom Assistant model</h2>
+              <h2 className="text-lg font-semibold">CrewBot Assistant model</h2>
               <p className="text-sm text-muted-foreground">Choose the provider and model used for desktop-assistance replies.</p>
             </div>
           )}

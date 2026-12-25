@@ -20,8 +20,8 @@ import AgentAvatar from "./AgentAvatar";
 import AgentAvatarPicker from "./AgentAvatarPicker";
 import {
   DEFAULT_AGENT_AVATAR_STYLE,
-  DEFAULT_AGENT_YARN_COLOR,
-  normalizeYarnColor,
+  DEFAULT_AGENT_FACE_COLOR,
+  normalizeFaceColor,
 } from "./agentAvatars";
 
 export default function AgentChatSettingsDrawer({
@@ -41,7 +41,7 @@ export default function AgentChatSettingsDrawer({
   const [model, setModel] = useState(agent.model);
   const [prompt, setPrompt] = useState(agent.system_prompt);
   const [temperature, setTemperature] = useState(agent.temperature ?? 0.7);
-  const [color, setColor] = useState(normalizeYarnColor(agent.color || DEFAULT_AGENT_YARN_COLOR));
+  const [color, setColor] = useState(normalizeFaceColor(agent.color || DEFAULT_AGENT_FACE_COLOR));
   const [avatarStyle, setAvatarStyle] = useState(agent.avatar_style || DEFAULT_AGENT_AVATAR_STYLE);
   const [showReasoning, setShowReasoning] = useState(agent.show_reasoning);
   const [supportsImages, setSupportsImages] = useState(Boolean(agent.supports_images));
@@ -76,7 +76,7 @@ export default function AgentChatSettingsDrawer({
             supports_images: supportsImages,
           });
       if (isSpecial) {
-        await emit("loom-megathread-desktop-control", { enabled: desktopControlEnabled }).catch(() => {});
+        await emit("crewbot-megathread-desktop-control", { enabled: desktopControlEnabled }).catch(() => {});
       }
       await onSaved();
       onClose();
@@ -90,10 +90,10 @@ export default function AgentChatSettingsDrawer({
   return (
     <aside
       aria-label="Agent settings"
-      className="loom-agent-settings-panel flex w-full min-w-0 shrink-0 flex-col bg-background loom-drawer-panel"
+      className="crewbot-agent-settings-panel flex w-full min-w-0 shrink-0 flex-col bg-background crewbot-drawer-panel"
     >
       <div className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-4">
-        <AgentAvatar name={agent.name} color={agent.color} avatarStyle={agent.avatar_style} size={20} animated={false} />
+        <AgentAvatar name={agent.name} color={agent.color} avatarStyle={agent.avatar_style} size={20} />
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium">Agent settings</div>
           <div className="truncate text-xs text-muted-foreground">{agent.name}</div>
@@ -114,7 +114,7 @@ export default function AgentChatSettingsDrawer({
 
         {isSpecial ? (
           <div className="flex items-center gap-3 rounded-lg border border-border bg-muted/20 p-3">
-            <AgentAvatar name="Loom Assistant" color="#8869d8" avatarStyle="megathread" size={52} />
+            <AgentAvatar name="CrewBot Assistant" color={DEFAULT_AGENT_FACE_COLOR} avatarStyle="circle" size={52} />
             <div className="text-sm leading-relaxed text-muted-foreground">
               Reserved profile. Its name, face, and safety instructions stay fixed; it cannot join teams or be delegated to.
             </div>
@@ -181,7 +181,7 @@ export default function AgentChatSettingsDrawer({
           />
           {isSpecial && (
             <p className="text-xs text-muted-foreground">
-              Screen observations use the model and provider configured for Loom Assistant. Loom does not require a particular model vendor.
+              Screen observations use the model and provider configured for CrewBot Assistant. CrewBot does not require a particular model vendor.
             </p>
           )}
           <datalist id={`agent-models-${agent.id}`}>
@@ -208,7 +208,7 @@ export default function AgentChatSettingsDrawer({
             <div className="min-w-0 space-y-1">
               <Label htmlFor="agent-desktop-control">Allow desktop controls</Label>
               <p className="text-xs leading-relaxed text-muted-foreground">
-                Let Loom Assistant click and type during a shared session. Sensitive actions still require approval.
+                Let CrewBot Assistant click and type during a shared session. Sensitive actions still require approval.
               </p>
             </div>
             <Switch
@@ -221,7 +221,7 @@ export default function AgentChatSettingsDrawer({
 
         {isSpecial ? (
           <div className="rounded-lg border border-border bg-muted/20 p-3 text-sm leading-relaxed text-muted-foreground">
-            Loom Assistant receives screen frames only in a session you start. Desktop control follows the setting below; microphone audio is transcribed locally.
+            CrewBot Assistant receives screen frames only in a session you start. Desktop control follows the setting below; microphone audio is transcribed locally.
           </div>
         ) : (
         <div className="space-y-2">

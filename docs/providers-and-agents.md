@@ -1,6 +1,6 @@
 # Providers and Agents
 
-![Loom providers and Agents](providers.png)
+![CrewBot providers and Agents](providers.png)
 
 ## Providers
 
@@ -8,13 +8,13 @@ A provider is a compatible chat API endpoint with a display name, base URL, opti
 
 The app stores each provider's credentials locally in `config.json`. On Unix, writes set owner-only file permissions (`0600`). The MCP interface reports whether a key is present but never returns the key or provider URL.
 
-Loom offers curated presets for hosted and local providers, plus a custom endpoint option. Browser sign-in is available for OpenRouter, which supports a PKCE key-link flow. It expires after three minutes, and the key exchange has a 20-second timeout. Other services require an API key created in that provider's account.
+CrewBot offers curated presets for hosted and local providers, plus a custom endpoint option. Browser sign-in is available for OpenRouter, which supports a PKCE key-link flow. It expires after three minutes, and the key exchange has a 20-second timeout. Other services require an API key created in that provider's account.
 
-OpenAI is shown as one connection card with two choices: an OpenAI API key, or **Continue with ChatGPT** for an eligible ChatGPT account. Both are OpenAI services, but they use separate access and billing systems: API keys use API Platform billing, while ChatGPT plans have plan usage. Loom's **Usage** page reads plan limits through Codex App Server's `account/rateLimits/read` RPC and refreshes on demand and every minute. It shows quota windows, remaining percentages, reset times, additional limits, and any reported credits or spend control. The ChatGPT desktop app's built-in Codex view does not expose an App Server endpoint for Loom to attach to. Loom first uses the executable named by `LOOM_CODEX_CLI`, then `codex` on `PATH`, and on Linux can reuse OpenBot's managed Codex runtime. That runtime must be signed in to the same ChatGPT account; Loom's **Continue with ChatGPT** sign-in remains separate and can still be used for chat. If no runtime is available or it is signed in to another account, the Usage page shows setup guidance. The Usage page is desktop-only; headless servers do not start Loom's local callback flow. Other saved API-key providers are listed on the Usage page, but Loom does not estimate their balances when an account-usage endpoint is unavailable. See OpenAI's [Codex App Server guide](https://developers.openai.com/codex/app-server), [Codex CLI guide](https://developers.openai.com/codex/cli), and [billing guide](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform).
+OpenAI is shown as one connection card with two choices: an OpenAI API key, or **Continue with ChatGPT** for an eligible ChatGPT account. Both are OpenAI services, but they use separate access and billing systems: API keys use API Platform billing, while ChatGPT plans have plan usage. CrewBot's **Usage** page reads plan limits through Codex App Server's `account/rateLimits/read` RPC and refreshes on demand and every minute. It shows quota windows, remaining percentages, reset times, additional limits, and any reported credits or spend control. The ChatGPT desktop app's built-in Codex view does not expose an App Server endpoint for CrewBot to attach to. CrewBot first uses the executable named by `CREWBOT_CODEX_CLI`, then `codex` on `PATH`, and on Linux can reuse OpenBot's managed Codex runtime. That runtime must be signed in to the same ChatGPT account; CrewBot's **Continue with ChatGPT** sign-in remains separate and can still be used for chat. If no runtime is available or it is signed in to another account, the Usage page shows setup guidance. The Usage page is desktop-only; headless servers do not start CrewBot's local callback flow. Other saved API-key providers are listed on the Usage page, but CrewBot does not estimate their balances when an account-usage endpoint is unavailable. See OpenAI's [Codex App Server guide](https://developers.openai.com/codex/app-server), [Codex CLI guide](https://developers.openai.com/codex/cli), and [billing guide](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform).
 
 ## Agents
 
-The Loom interface calls these configurable AI profiles Agents. Existing API fields and MCP URIs keep the agent term for compatibility.
+The CrewBot interface calls these configurable AI profiles Agents. Existing API fields and MCP URIs keep the agent term for compatibility.
 
 An Agent combines:
 
@@ -26,7 +26,7 @@ An Agent combines:
 - A setting for showing reasoning when a provider supplies it.
 - A set of enabled Markdown skills. Most built-in and installed skills start enabled and can be turned off for one Agent from the skill's **Availability** list. The **Local Access** skill uses a separate, disabled-by-default opt-in for each Agent.
 
-Existing profiles receive a default avatar when Loom loads their configuration. The selected color and style are saved with the Agent and appear in chat, team assignments, mentions, and Agent pickers. The avatar animation respects the system's reduced-motion preference.
+Existing profiles receive a default avatar when CrewBot loads their configuration. The selected color and style are saved with the Agent and appear in chat, team assignments, mentions, and Agent pickers. The avatar animation respects the system's reduced-motion preference.
 
 The provider owns the credential and endpoint. Agent profiles refer to the provider by ID. Deleting a provider also removes Agents that use it.
 

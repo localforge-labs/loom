@@ -25,6 +25,7 @@ import {
   ArrowLeft,
   ArrowDown,
   ArrowRight,
+  BookOpen,
   Clock3,
   Copy,
   Download,
@@ -103,14 +104,14 @@ import { useScreenSession } from "./hooks/useScreenSession";
 
 function AuthCheckingAnimation() {
   return (
-    <div className="loom-startup-loading__art" aria-hidden="true">
-      <div className="loom-startup-loading__brand">
-        <img src="/loom-icon.png" alt="" className="size-full rounded-xl object-cover" />
+    <div className="crewbot-startup-loading__art" aria-hidden="true">
+      <div className="crewbot-startup-loading__brand">
+        <AgentAvatar name="CrewBot" size={40} animated />
       </div>
-      <div className="loom-startup-loading__threads">
-        <span className="loom-startup-loading__thread" />
-        <span className="loom-startup-loading__thread" />
-        <span className="loom-startup-loading__thread" />
+      <div className="crewbot-startup-loading__dots" aria-hidden="true">
+        <span />
+        <span />
+        <span />
       </div>
     </div>
   );
@@ -118,7 +119,7 @@ function AuthCheckingAnimation() {
 
 const MessageMarkdown = memo(function MessageMarkdown({ text }: { text: string }) {
   return (
-    <Suspense fallback={<div className="loom-markdown-fallback">{text}</div>}>
+    <Suspense fallback={<div className="crewbot-markdown-fallback">{text}</div>}>
       <Markdown text={text} />
     </Suspense>
   );
@@ -126,8 +127,8 @@ const MessageMarkdown = memo(function MessageMarkdown({ text }: { text: string }
 
 function RouteLoading() {
   return (
-    <div className="loom-route-loading" role="status">
-      <span className="loom-route-loading__dot" aria-hidden="true" />
+    <div className="crewbot-route-loading" role="status">
+      <span className="crewbot-route-loading__dot" aria-hidden="true" />
       <span>Opening view</span>
     </div>
   );
@@ -161,15 +162,15 @@ const TEAM_ROUTING_SKILL_ID = "team-chat-routing-orchestration";
 function googleOAuthErrorMessage(code: string, purpose: "sign-in" | "link"): string {
   if (code === "account_not_linked") {
     return purpose === "link"
-      ? "Google could not be connected to this Loom account. Choose the same email address, then try again."
-      : "This Google email matches an existing Loom account, but Google is not connected yet. Sign in with that account’s original method, then choose Connect Google in your profile.";
+      ? "Google could not be connected to this CrewBot account. Choose the same email address, then try again."
+      : "This Google email matches an existing CrewBot account, but Google is not connected yet. Sign in with that account’s original method, then choose Connect Google in your profile.";
   }
   if (code === "account_already_linked_to_different_user") {
-    return "This Google account is already connected to another Loom account. Sign in with that account or choose a different Google account.";
+    return "This Google account is already connected to another CrewBot account. Sign in with that account or choose a different Google account.";
   }
   return purpose === "link"
-    ? "Return to Loom and try connecting Google again."
-    : "Return to Loom and try Google sign-in again.";
+    ? "Return to CrewBot and try connecting Google again."
+    : "Return to CrewBot and try Google sign-in again.";
 }
 
 function formatMcpApprovalCountdown(totalSeconds: number): string {
@@ -211,6 +212,19 @@ function withAssignedAgent(message: Message, agent: TeamAssignmentAgent): Messag
     ...message,
     meta: JSON.stringify({ ...meta, assigned_agents: [...assigned, agent] }),
   };
+}
+
+function withMemorySaved(message: Message): Message {
+  const meta = metaOf(message) || {};
+  if (meta.memory_saved === true) return message;
+  return { ...message, meta: JSON.stringify({ ...meta, memory_saved: true }) };
+}
+
+function preserveMemorySavedMessages(next: Message[], current: Message[]): Message[] {
+  const savedIds = new Set(
+    current.filter((message) => metaOf(message)?.memory_saved === true).map((message) => message.id),
+  );
+  return next.map((message) => savedIds.has(message.id) ? withMemorySaved(message) : message);
 }
 
 function formatResponseTime(milliseconds?: number): string | null {
@@ -318,15 +332,20 @@ function ResponseDetails({
   showReasoning,
   responseTimeMs,
   toolActivities,
+  memorySaved,
 }: {
   reasoning?: string;
   showReasoning: boolean;
   responseTimeMs?: number;
   toolActivities?: McpToolActivity[];
+  memorySaved?: boolean;
 }) {
   const visibleReasoning = showReasoning && reasoning?.trim() ? reasoning : undefined;
   const duration = formatResponseTime(responseTimeMs);
-  if (!visibleReasoning && !duration && !toolActivities?.length) return null;
+  const hasSavedMemory = memorySaved === true || toolActivities?.some(
+    (activity) => activity.tool_name === "Save memory" && activity.status === "completed",
+  ) === true;
+  if (!visibleReasoning && !duration && !toolActivities?.length && !hasSavedMemory) return null;
 
   return (
     <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -340,6 +359,11 @@ function ResponseDetails({
           <Clock3 className="size-3" />
           {duration}
         </span>
+      )}
+      {hasSavedMemory && (
+        <Badge variant="outline" className="inline-flex items-center gap-1 text-[11px]">
+          <BookOpen className="size-3" /> Added to memory
+        </Badge>
       )}
       <ToolActivityDetails activities={toolActivities} />
     </div>
@@ -489,8 +513,8 @@ export default function App() {
   // agent selection
   const [agentId, setAgentId] = useState<string>("");
   const [launcherSpecialAgentId, setLauncherSpecialAgentId] = useState(() => {
-    try { return localStorage.getItem("loom.special-yarn-launcher") || "loom-megathread"; }
-    catch { return "loom-megathread"; }
+    try { return localStorage.getItem("crewbot.special-yarn-launcher") || "crewbot-megathread"; }
+    catch { return "crewbot-megathread"; }
   });
   const [teamMode, setTeamMode] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -577,7 +601,7 @@ export default function App() {
           await registerHeadlessServer(info);
         }
       } catch {
-        // Registration retries periodically; account sign-in and Loom remain usable
+        // Registration retries periodically; account sign-in and CrewBot remain usable
         // when the optional server directory is temporarily unavailable.
       }
     };
@@ -598,11 +622,11 @@ export default function App() {
     const subscribe = async () => {
       try {
         const [stopState, stopActivate] = await Promise.all([
-          listen<BrowserTabState>("loom-browser-state", (event) => {
+          listen<BrowserTabState>("crewbot-browser-state", (event) => {
             sawStateEvent = true;
             setBrowserState(event.payload);
           }),
-          listen("loom-browser-activate", () => setBrowserTabActive(true)),
+          listen("crewbot-browser-activate", () => setBrowserTabActive(true)),
         ]);
         if (disposed) {
           stopState();
@@ -628,7 +652,7 @@ export default function App() {
     if (!isTauri()) return;
     let disposed = false;
     let unlistenPet: (() => void) | undefined;
-    void listen<{ visible: boolean }>("loom-megathread-pet-state", (event) => setMegathreadPetOpen(event.payload.visible)).then((stopPet) => {
+    void listen<{ visible: boolean }>("crewbot-megathread-pet-state", (event) => setMegathreadPetOpen(event.payload.visible)).then((stopPet) => {
       if (disposed) {
         stopPet();
         return;
@@ -650,7 +674,7 @@ export default function App() {
   const routeAddress = (hash: string) => `${window.location.pathname}${window.location.search}${hash}`;
   const routeHistoryState = (id: number) => ({
     ...(window.history.state && typeof window.history.state === "object" ? window.history.state : {}),
-    loomNavigationEntryId: id,
+    crewbotNavigationEntryId: id,
   });
   const updateNavigationAvailability = () => {
     setCanNavigateBack(routeHistoryIndexRef.current > 0);
@@ -682,26 +706,26 @@ export default function App() {
   const regularAgents = agents.filter((agent) => !agent.is_special);
   const specialAgents = useMemo(() => agents.filter((agent) => agent.is_special), [agents]);
   const launcherSpecialAgent = specialAgents.find((agent) => agent.id === launcherSpecialAgentId)
-    || specialAgents.find((agent) => agent.id === "loom-megathread")
+    || specialAgents.find((agent) => agent.id === "crewbot-megathread")
     || specialAgents[0];
   useEffect(() => {
     if (specialAgents.length === 0) return;
     if (specialAgents.some((agent) => agent.id === launcherSpecialAgentId)) return;
-    const preferred = specialAgents.find((agent) => agent.id === "loom-megathread") || specialAgents[0];
+    const preferred = specialAgents.find((agent) => agent.id === "crewbot-megathread") || specialAgents[0];
     setLauncherSpecialAgentId(preferred.id);
-    try { localStorage.setItem("loom.special-yarn-launcher", preferred.id); } catch { /* preference is optional */ }
+    try { localStorage.setItem("crewbot.special-yarn-launcher", preferred.id); } catch { /* preference is optional */ }
   }, [specialAgents, launcherSpecialAgentId]);
   useEffect(() => {
     const syncLauncher = (event: Event) => {
       const id = (event as CustomEvent<string>).detail;
       if (typeof id === "string") setLauncherSpecialAgentId(id);
     };
-    window.addEventListener("loom:special-yarn-launcher", syncLauncher);
-    return () => window.removeEventListener("loom:special-yarn-launcher", syncLauncher);
+    window.addEventListener("crewbot:special-yarn-launcher", syncLauncher);
+    return () => window.removeEventListener("crewbot:special-yarn-launcher", syncLauncher);
   }, []);
   const localAccessAgents = useMemo(
     () => agents.filter((agent) => agent.local_access_enabled === true
-      && (!agent.is_special || agent.id === "loom-megathread")),
+      && (!agent.is_special || agent.id === "crewbot-megathread")),
     [agents],
   );
 
@@ -784,8 +808,8 @@ export default function App() {
       }
       if (!state || !verifier) {
         setExternalAuthMessage(purpose === "link"
-          ? "Return to Loom and try connecting Google again."
-          : "Return to Loom and try Google sign-in again.");
+          ? "Return to CrewBot and try connecting Google again."
+          : "Return to CrewBot and try Google sign-in again.");
         setExternalAuthBridge("error");
         return;
       }
@@ -807,7 +831,7 @@ export default function App() {
               if (!linkedAccount) await new Promise((resolve) => window.setTimeout(resolve, 500));
             }
             if (!linkedAccount?.linked_providers?.includes("google")) {
-              throw new Error("Loom could not confirm that Google was connected. Return to Loom and try again.");
+              throw new Error("CrewBot could not confirm that Google was connected. Return to CrewBot and try again.");
             }
             setAccount(linkedAccount);
             setView("account");
@@ -832,8 +856,8 @@ export default function App() {
 
     (async () => {
       try {
-        // Loom's local API owns persistent account cookies. Keep direct Neon
-        // sessions as a fallback for accounts created by older Loom versions.
+        // CrewBot's local API owns persistent account cookies. Keep direct Neon
+        // sessions as a fallback for accounts created by older CrewBot versions.
         let currentAccount: Account | null = null;
         try {
           currentAccount = (await api.me()).account;
@@ -841,8 +865,19 @@ export default function App() {
           const { getSignedInAccount } = await import("./auth");
           currentAccount = await getSignedInAccount().catch(() => null);
         }
-        if (!currentAccount) throw new Error("No active Loom account session.");
+        if (!currentAccount) throw new Error("No active CrewBot account session.");
         setAccount(currentAccount);
+        if (currentAccount.email_verified === false) {
+          setView("account");
+          setRouteHash("#/account");
+          routeHistoryRef.current = [{ id: 0, hash: "#/account" }];
+          routeHistoryIndexRef.current = 0;
+          routeHistoryIdRef.current = 0;
+          window.history.replaceState(routeHistoryState(0), "", routeAddress("#/account"));
+          setCanNavigateBack(false);
+          setCanNavigateForward(false);
+          return;
+        }
         const h = window.location.hash || "#/";
         setRouteHash(h);
         if (h === "#/settings") setView("settings");
@@ -891,7 +926,7 @@ export default function App() {
   useEffect(() => {
     const syncRoute = () => {
       const hash = window.location.hash || "#/";
-      const historyEntryId = window.history.state?.loomNavigationEntryId;
+      const historyEntryId = window.history.state?.crewbotNavigationEntryId;
       const matchingIndex = routeHistoryRef.current.findIndex(
         (entry) => entry.id === historyEntryId && entry.hash === hash,
       );
@@ -1309,7 +1344,7 @@ export default function App() {
   }, [view, screenSession.running, screenSession.stop]);
 
   const openAgentChatImpl = async (agent: Agent) => {
-    if (agent.id === "loom-megathread") {
+    if (agent.id === "crewbot-megathread") {
       await latestMegathreadOpenerRef.current();
       return;
     }
@@ -1643,6 +1678,15 @@ export default function App() {
             return next;
           });
           break;
+        case "memory_saved": {
+          const messageId = typeof ev.message_id === "string" ? ev.message_id : "";
+          if (messageId) {
+            setMessages((current) => current.map((message) =>
+              message.id === messageId ? withMemorySaved(message) : message,
+            ));
+          }
+          break;
+        }
         case "mcp_unavailable":
           notifyError(ev.message || "The built-in MCP server is unavailable; this Agent will continue without live tool access.");
           break;
@@ -1825,7 +1869,7 @@ export default function App() {
               .then((r) => {
                 if (activeIdRef.current !== createdId) return;
                 setActive(r.conversation);
-                setMessages(r.messages);
+                setMessages((current) => preserveMemorySavedMessages(r.messages, current));
                 if (r.conversation.is_team) {
                   setTeamMode(true);
                   setTeamTitle(r.conversation.title);
@@ -1969,7 +2013,7 @@ export default function App() {
       await hideBrowser();
     } catch (cause) {
       const detail = cause instanceof Error ? cause.message : String(cause);
-      setToastError(`Could not hide Loom Browser before opening Terminal: ${detail}`);
+      setToastError(`Could not hide CrewBot Browser before opening Terminal: ${detail}`);
     }
     setTerminalOpen(true);
   }, [hideBrowser]);
@@ -2049,7 +2093,7 @@ export default function App() {
       }
       setPendingSidebarConfirmation(null);
     } catch (cause) {
-      setSidebarConfirmationError(cause instanceof Error ? cause.message : "Loom could not complete that action. Try again.");
+      setSidebarConfirmationError(cause instanceof Error ? cause.message : "CrewBot could not complete that action. Try again.");
     } finally {
       setSidebarConfirmationBusy(false);
     }
@@ -2162,6 +2206,7 @@ export default function App() {
 
   const navVariant = (activeView: View) =>
     view === activeView || (activeView === "integrations" && view === "integration-detail") ? "secondary" : "ghost";
+  const workspaceNavActive = view === "providers" || view === "integrations" || view === "integration-detail" || view === "usage";
 
   const chatTitle = (active?.title || (isDirectAgentChat ? directAgent?.name : undefined))
     || (showTeamSettings ? teamTitle || "New team chat" : "New chat");
@@ -2177,7 +2222,7 @@ export default function App() {
           : routeHash === "#/integrations/agents"
             ? "Agents"
           : view === "integration-detail"
-            ? routeHash.startsWith("#/integrations/skills/") ? "Skill details" : routeHash.startsWith("#/integrations/agents/") ? "Loom Assistant settings" : routeHash === "#/integrations/github" ? "GitHub" : "Integration details"
+            ? routeHash.startsWith("#/integrations/skills/") ? "Skill details" : routeHash.startsWith("#/integrations/agents/") ? "CrewBot Assistant settings" : routeHash === "#/integrations/github" ? "GitHub" : "Integration details"
             : "Integrations"
         : view === "settings"
           ? "Settings"
@@ -2214,7 +2259,7 @@ export default function App() {
       setMegathreadPetOpen(visible);
       return true;
     } catch (reason: any) {
-      notifyError(typeof reason === "string" ? reason : reason?.message || "Could not open the Loom Assistant window.");
+      notifyError(typeof reason === "string" ? reason : reason?.message || "Could not open the CrewBot Assistant window.");
       return false;
     }
   };
@@ -2222,14 +2267,14 @@ export default function App() {
   const openMegathread = async () => {
     try {
       if (!isTauri()) {
-        notifyError("Loom Assistant's floating window is available in the Loom desktop app.");
+        notifyError("CrewBot Assistant's floating window is available in the CrewBot desktop app.");
         return;
       }
       await api.ensureMegathreadAgent();
       setState(await api.state());
       await setMegathreadPetVisible(true);
     } catch (reason: any) {
-      notifyError(typeof reason === "string" ? reason : reason?.message || "Loom Assistant needs a configured provider and Agent first.");
+      notifyError(typeof reason === "string" ? reason : reason?.message || "CrewBot Assistant needs a configured provider and Agent first.");
     }
   };
   latestMegathreadOpenerRef.current = openMegathread;
@@ -2290,7 +2335,7 @@ export default function App() {
 
   if (!authReady) {
     return (
-      <div className="loom-auth-checking bg-background text-sm text-muted-foreground" role="status" aria-live="polite">
+      <div className="crewbot-auth-checking bg-background text-sm text-muted-foreground" role="status" aria-live="polite">
         <AuthCheckingAnimation />
         <span>Checking your sign-in…</span>
       </div>
@@ -2310,12 +2355,12 @@ export default function App() {
           </h1>
           <p className="text-sm leading-relaxed text-muted-foreground">
             {externalAuthMessage || (externalAuthBridge === "pending"
-              ? "Return to Loom to continue."
+              ? "Return to CrewBot to continue."
               : externalAuthBridge === "done"
-                ? "Google sign-in is complete. Return to Loom to continue."
+                ? "Google sign-in is complete. Return to CrewBot to continue."
                 : externalAuthPurpose === "link"
-                  ? "Return to Loom and try connecting Google again."
-                  : "Return to Loom and try Google sign-in again.")}
+                  ? "Return to CrewBot and try connecting Google again."
+                  : "Return to CrewBot and try Google sign-in again.")}
           </p>
         </div>
       </main>
@@ -2334,8 +2379,20 @@ export default function App() {
     );
   }
 
+  if (account.email_verified === false) {
+    return (
+      <div className="h-full min-h-0 w-full overflow-auto bg-background">
+        <AccountPage
+          account={account}
+          onAuth={finishSignIn}
+          onLogout={() => setAccount(null)}
+        />
+      </div>
+    );
+  }
+
   return (
-    <div className="loom-app-shell flex h-full w-full flex-col overflow-hidden p-2.5">
+    <div className="crewbot-app-shell flex h-full w-full flex-col overflow-hidden p-2.5">
       {toastError && (
         <div className="pointer-events-none fixed right-5 top-5 z-[100] w-[min(24rem,calc(100vw-2.5rem))]">
           <Alert variant="destructive" className="pointer-events-auto flex items-start justify-between gap-2">
@@ -2354,29 +2411,29 @@ export default function App() {
           </Alert>
         </div>
       )}
-      <header className="loom-toolbar flex h-12 min-w-0 shrink-0 items-center gap-1 overflow-hidden rounded-[22px] border border-border/50 bg-card/90 px-1 shadow-[0_8px_30px_rgba(0,0,0,.10)] backdrop-blur-xl">
+      <header className="crewbot-toolbar flex h-12 min-w-0 shrink-0 items-center gap-1 overflow-hidden rounded-[22px] border border-border/50 bg-card/90 px-1 shadow-[0_8px_30px_rgba(0,0,0,.10)] backdrop-blur-xl">
         <div
-          className={`loom-toolbar-leading flex shrink-0 items-center ${sidebarCollapsed ? "w-[52px]" : "w-[264px]"}`}
+          className={`crewbot-toolbar-leading flex shrink-0 items-center ${sidebarCollapsed ? "w-[52px] justify-center" : "w-[264px]"}`}
           role="group"
-          aria-label="Loom and sidebar controls"
+          aria-label="CrewBot and sidebar controls"
         >
           {sidebarCollapsed ? (
             <Button
               variant="ghost"
               size="icon-sm"
-              className="loom-sidebar-mark group relative ml-1 size-7 shrink-0"
+              className="crewbot-sidebar-mark group relative size-7 shrink-0"
               onClick={() => setSidebarCollapsed(false)}
               title="Expand sidebar"
               aria-label="Expand sidebar"
             >
-              <img src="/loom-icon.png" alt="" className="loom-sidebar-mark__logo size-5 rounded-md object-cover" />
-              <PanelLeftOpen className="loom-sidebar-mark__expand" aria-hidden="true" />
+              <AgentAvatar name="CrewBot" size={20} animated className="crewbot-sidebar-mark__logo rounded-md bg-slate-800" />
+              <PanelLeftOpen className="crewbot-sidebar-mark__expand" aria-hidden="true" />
             </Button>
           ) : (
             <>
               <div className="flex shrink-0 items-center gap-2 pl-1.5">
-                <img src="/loom-icon.png" alt="" className="size-6 rounded-md object-cover" />
-                <span className="text-sm font-semibold tracking-tight">Loom</span>
+                <AgentAvatar name="CrewBot" size={24} animated className="rounded-md bg-slate-800" />
+                <span className="text-sm font-semibold tracking-tight">CrewBot</span>
               </div>
               <div className="min-w-0 flex-1" />
               <Button
@@ -2518,7 +2575,7 @@ export default function App() {
             onClick={() => setWorkspaceToolsOpen((open) => !open)}
             aria-label="Open workspace tools"
             aria-expanded={workspaceToolsOpen}
-            aria-controls={workspaceToolsOpen ? "loom-workspace-tools" : undefined}
+            aria-controls={workspaceToolsOpen ? "crewbot-workspace-tools" : undefined}
             title="Workspace tools"
           >
             <MoreHorizontal />
@@ -2526,17 +2583,17 @@ export default function App() {
         </div>
       </header>
       {workspaceToolsOpen && (
-        <div className="loom-workspace-drawer fixed inset-0 z-[90]">
+        <div className="crewbot-workspace-drawer fixed inset-0 z-[90]">
           <button
             type="button"
-            className="loom-workspace-drawer__scrim absolute inset-0 bg-black/35 backdrop-blur-[2px]"
+            className="crewbot-workspace-drawer__scrim absolute inset-0 bg-black/35 backdrop-blur-[2px]"
             aria-label="Close workspace tools"
             onClick={() => setWorkspaceToolsOpen(false)}
           />
-          <aside id="loom-workspace-tools" role="dialog" aria-modal="true" aria-labelledby="loom-workspace-tools-title" className="loom-workspace-drawer__panel absolute inset-y-0 right-0 flex w-[min(24rem,92vw)] flex-col border-l border-border/60 bg-card/95 p-5 shadow-2xl backdrop-blur-2xl">
+          <aside id="crewbot-workspace-tools" role="dialog" aria-modal="true" aria-labelledby="crewbot-workspace-tools-title" className="crewbot-workspace-drawer__panel absolute inset-y-0 right-0 flex w-[min(24rem,92vw)] flex-col border-l border-border/60 bg-card/95 p-5 shadow-2xl backdrop-blur-2xl">
             <div className="mb-6 flex items-start justify-between gap-4 border-b border-border/60 pb-4">
               <div>
-                <h2 id="loom-workspace-tools-title" className="text-lg font-semibold tracking-tight">Quick access</h2>
+                <h2 id="crewbot-workspace-tools-title" className="text-lg font-semibold tracking-tight">Quick access</h2>
                 <p className="mt-1 text-sm text-muted-foreground">Your Agent and workspace tools.</p>
               </div>
               <Button variant="ghost" size="icon-sm" onClick={() => setWorkspaceToolsOpen(false)} aria-label="Close workspace tools">
@@ -2547,7 +2604,7 @@ export default function App() {
               {launcherSpecialAgent && (
                 <section aria-label="Assistant">
                   <h3 className="mb-2 px-2 text-xs font-medium text-muted-foreground">Assistant</h3>
-                  <button type="button" className="loom-workspace-drawer__item" onClick={() => { setWorkspaceToolsOpen(false); openAgentChat(launcherSpecialAgent); }}>
+                  <button type="button" className="crewbot-workspace-drawer__item" onClick={() => { setWorkspaceToolsOpen(false); openAgentChat(launcherSpecialAgent); }}>
                     <Sparkles />
                     <span className="min-w-0 flex-1 text-left">
                       <span className="block truncate text-sm font-medium">{launcherSpecialAgent.name}</span>
@@ -2560,7 +2617,7 @@ export default function App() {
               {isTauri() && (
                 <section aria-label="Workspace tools">
                   <h3 className="mb-2 px-2 text-xs font-medium text-muted-foreground">Workspace tools</h3>
-                  <button type="button" className="loom-workspace-drawer__item" onClick={() => { setWorkspaceToolsOpen(false); void openTerminal(); }}>
+                  <button type="button" className="crewbot-workspace-drawer__item" onClick={() => { setWorkspaceToolsOpen(false); void openTerminal(); }}>
                     <Terminal />
                     <span className="min-w-0 flex-1 text-left">
                       <span className="block text-sm font-medium">Terminal</span>
@@ -2568,7 +2625,7 @@ export default function App() {
                     </span>
                     {terminalOpen && <span className="size-2 rounded-full bg-primary" aria-label="Open" />}
                   </button>
-                  <button type="button" className="loom-workspace-drawer__item" onClick={() => { setWorkspaceToolsOpen(false); openBrowserTab(); }}>
+                  <button type="button" className="crewbot-workspace-drawer__item" onClick={() => { setWorkspaceToolsOpen(false); openBrowserTab(); }}>
                     <Globe2 />
                     <span className="min-w-0 flex-1 text-left">
                       <span className="block text-sm font-medium">Browser</span>
@@ -2577,7 +2634,7 @@ export default function App() {
                     {browserTabActive && <span className="size-2 rounded-full bg-primary" aria-label="Active" />}
                   </button>
                   {browserState.open && (
-                    <button type="button" className="loom-workspace-drawer__item loom-workspace-drawer__item--quiet" onClick={() => { setWorkspaceToolsOpen(false); void closeBrowser(); }}>
+                    <button type="button" className="crewbot-workspace-drawer__item crewbot-workspace-drawer__item--quiet" onClick={() => { setWorkspaceToolsOpen(false); void closeBrowser(); }}>
                       <X /><span className="text-sm font-medium">Close Browser</span>
                     </button>
                   )}
@@ -2589,7 +2646,7 @@ export default function App() {
       )}
       <div className="flex min-h-0 flex-1 gap-3 pt-3">
       {/* sidebar */}
-      <aside data-collapsed={sidebarCollapsed} className={`loom-sidebar-shell flex shrink-0 flex-col overflow-hidden rounded-[26px] border border-sidebar-border/55 bg-sidebar text-sidebar-foreground shadow-[0_16px_42px_rgba(0,0,0,.12)] transition-[width] duration-300 ease-[cubic-bezier(.4,0,.2,1)] motion-reduce:transition-none ${sidebarCollapsed ? "w-14" : "w-[268px]"}`}>
+      <aside data-collapsed={sidebarCollapsed} className={`crewbot-sidebar-shell flex shrink-0 flex-col overflow-hidden rounded-[26px] border border-sidebar-border/55 bg-sidebar text-sidebar-foreground shadow-[0_16px_42px_rgba(0,0,0,.12)] transition-[width] duration-300 ease-[cubic-bezier(.4,0,.2,1)] motion-reduce:transition-none ${sidebarCollapsed ? "w-14" : "w-[268px]"}`}>
         <div className={`${sidebarCollapsed ? "px-2 pb-2 pt-3" : "px-3 pb-2 pt-3"}`}>
           {sidebarCollapsed ? (
             <NewChatMenu
@@ -2634,7 +2691,7 @@ export default function App() {
         <div
           aria-hidden={sidebarCollapsed}
           inert={sidebarCollapsed}
-          className={`loom-sidebar-content min-h-0 flex-1 overflow-y-auto px-2 pb-2 ${sidebarCollapsed ? "pointer-events-none -translate-x-2 opacity-0" : "translate-x-0 opacity-100"}`}
+          className={`crewbot-sidebar-content min-h-0 flex-1 overflow-y-auto px-2 pb-2 ${sidebarCollapsed ? "pointer-events-none -translate-x-2 opacity-0" : "translate-x-0 opacity-100"}`}
         >
           {groups.length === 0 && regularAgents.length === 0 && (
             <div className="px-3 py-8 text-center text-sm text-muted-foreground">
@@ -2653,7 +2710,7 @@ export default function App() {
                 const recentReply = conversation?.last_reply?.trim();
                 const subtitle = recentReply || (conversation ? "No replies yet" : "Start a conversation");
                 return (
-                  <div key={agent.id} className="loom-chat-list-item group relative mb-1 rounded-xl" data-selected={selected}>
+                  <div key={agent.id} className="crewbot-chat-list-item group relative mb-1 rounded-xl" data-selected={selected}>
                     <button
                       type="button"
                       onClick={() => void openAgentChat(agent)}
@@ -2665,7 +2722,7 @@ export default function App() {
                           : "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                       }`}
                     >
-                      <span className="relative shrink-0">
+                      <span className="relative grid size-[30px] shrink-0 place-items-center leading-none">
                         <AgentAvatar
                           name={agent.name}
                           color={agent.color}
@@ -2698,7 +2755,7 @@ export default function App() {
                             aria-label={`Options for ${agent.name} Agent`}
                             title="Agent options"
                             data-menu-open={openSidebarMenuId === `agent:${agent.id}` ? "true" : undefined}
-                            className="loom-chat-more-trigger loom-chat-more-trigger--overlay absolute right-1 top-1/2 rounded-md transition-opacity duration-200"
+                            className="crewbot-chat-more-trigger crewbot-chat-more-trigger--overlay absolute right-1 top-1/2 rounded-md transition-opacity duration-200"
                           />
                         }
                       >
@@ -2747,7 +2804,7 @@ export default function App() {
                     if (!c.is_team) setTeamIds([]);
                     setView("chat");
                   }}
-                  className={`loom-chat-list-item group relative mb-1 flex min-h-10 cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 ${
+                  className={`crewbot-chat-list-item group relative mb-1 flex min-h-10 cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 ${
                     c.id === activeId && view === "chat"
                       ? "bg-sidebar-accent text-sidebar-accent-foreground"
                       : "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
@@ -2788,7 +2845,7 @@ export default function App() {
                           aria-label={`Options for ${c.title}`}
                           title="Chat options"
                           data-menu-open={openSidebarMenuId === `chat:${c.id}` ? "true" : undefined}
-                          className="loom-chat-more-trigger loom-chat-more-trigger--inline shrink-0 rounded-md transition-opacity duration-200"
+                          className="crewbot-chat-more-trigger crewbot-chat-more-trigger--inline shrink-0 rounded-md transition-opacity duration-200"
                         />
                       }
                     >
@@ -2814,30 +2871,59 @@ export default function App() {
         </div>
 
         <div className={`${sidebarCollapsed ? "space-y-1 p-1.5" : "space-y-1 p-2"} mt-auto border-t border-border`}>
-          <Button
-            variant={navVariant("providers")}
-            onClick={() => activateWorkspaceTab("providers")}
-            className={`w-full ${sidebarCollapsed ? "justify-center" : "justify-start"}`}
-            title={sidebarCollapsed ? "Providers and Agents" : undefined}
-          >
-            <Server /> {!sidebarCollapsed && "Providers and Agents"}
-          </Button>
-          <Button
-            variant={navVariant("integrations")}
-            onClick={() => activateWorkspaceTab("integrations")}
-            className={`w-full ${sidebarCollapsed ? "justify-center" : "justify-start"}`}
-            title={sidebarCollapsed ? "Integrations" : undefined}
-          >
-            <Store /> {!sidebarCollapsed && "Integrations"}
-          </Button>
-          <Button
-            variant={navVariant("usage")}
-            onClick={() => activateWorkspaceTab("usage")}
-            className={`w-full ${sidebarCollapsed ? "justify-center" : "justify-start"}`}
-            title={sidebarCollapsed ? "Usage" : undefined}
-          >
-            <Clock3 /> {!sidebarCollapsed && "Usage"}
-          </Button>
+          {sidebarCollapsed ? (
+            <>
+              <Button
+                variant={navVariant("providers")}
+                onClick={() => activateWorkspaceTab("providers")}
+                className="w-full justify-center"
+                title="Providers and Agents"
+              >
+                <Server />
+              </Button>
+              <Button
+                variant={navVariant("integrations")}
+                onClick={() => activateWorkspaceTab("integrations")}
+                className="w-full justify-center"
+                title="Integrations"
+              >
+                <Store />
+              </Button>
+              <Button
+                variant={navVariant("usage")}
+                onClick={() => activateWorkspaceTab("usage")}
+                className="w-full justify-center"
+                title="Usage"
+              >
+                <Clock3 />
+              </Button>
+            </>
+          ) : (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant={workspaceNavActive ? "secondary" : "ghost"}
+                    className="w-full justify-start"
+                    aria-label="More workspace options"
+                  />
+                }
+              >
+                <MoreHorizontal /> More
+              </DropdownMenuTrigger>
+              <DropdownMenuContent side="top" align="start" className="min-w-52">
+                <DropdownMenuItem onClick={() => activateWorkspaceTab("providers")}>
+                  <Server /> Providers and Agents
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => activateWorkspaceTab("integrations")}>
+                  <Store /> Integrations
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => activateWorkspaceTab("usage")}>
+                  <Clock3 /> Usage
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           <div className={`flex gap-1 ${sidebarCollapsed ? "flex-col items-center" : "min-w-0 items-center"}`}>
             <div className={sidebarCollapsed ? "w-full" : "min-w-0 flex-1"}>
               <Button
@@ -2893,7 +2979,7 @@ export default function App() {
       ) : (
       <main
         key={view}
-        className="loom-main-pane loom-page-transition relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[28px] border border-border/45 bg-background shadow-[0_20px_64px_rgba(0,0,0,.16)]"
+        className="crewbot-main-pane crewbot-page-transition relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[28px] border border-border/45 bg-background shadow-[0_20px_64px_rgba(0,0,0,.16)]"
       >
         <ToolbarActionsContext.Provider value={toolbarActionsTarget}>
         <Suspense fallback={<RouteLoading />}>
@@ -3012,7 +3098,7 @@ export default function App() {
                 <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
                 <span className="min-w-0 flex-1 truncate">
                   {hasPendingBrowserHandoff
-                    ? "Your turn in Loom Browser for "
+                    ? "Your turn in CrewBot Browser for "
                     : pendingMcpApprovals.length > 0 ? "Approval needed in " : "Reply in progress in "}
                   <span className="font-medium">
                     {backgroundRunConversation?.title || "another chat"}
@@ -3038,11 +3124,11 @@ export default function App() {
       <div
                 ref={scrollBox}
                 onScroll={onScroll}
-                className="loom-chat-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain"
+                className="crewbot-chat-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain"
               >
               <div
                 key={activeId || "new-chat"}
-                className={`loom-chat-transition loom-chat-content mx-auto ${messages.length === 0 && !activeBusy ? "flex min-h-full flex-col" : ""}`}
+                className={`crewbot-chat-transition crewbot-chat-content mx-auto ${messages.length === 0 && !activeBusy ? "flex min-h-full flex-col" : ""}`}
               >
                 {messages.length === 0 && !activeBusy && (
                   <div className="my-auto flex flex-col items-center justify-center text-center">
@@ -3190,7 +3276,7 @@ export default function App() {
                           <ReasoningDisclosure text={reasoning} />
                         )}
                         {streamText && (
-                          <div className="loom-streaming-text">{streamText}</div>
+                          <div className="crewbot-streaming-text">{streamText}</div>
                         )}
                       </>
                     )}
@@ -3283,8 +3369,8 @@ export default function App() {
             </div>
 
             {/* composer */}
-            <div className="loom-composer-dock shrink-0 pb-4 pt-3">
-              <div className="loom-chat-content mx-auto">
+            <div className="crewbot-composer-dock shrink-0 pb-4 pt-3">
+              <div className="crewbot-chat-content mx-auto">
                 {attachments.length > 0 && (
                   <div className="mb-2 flex flex-wrap gap-2">
                     {attachments.map((a) => (
@@ -3338,7 +3424,7 @@ export default function App() {
               </div>
               {showTeamSettings && (
                 <div
-                  className={`loom-settings-drawer-slot${teamSettingsOpen ? " is-open" : ""}`}
+                  className={`crewbot-settings-drawer-slot${teamSettingsOpen ? " is-open" : ""}`}
                   aria-hidden={!teamSettingsOpen}
                   inert={!teamSettingsOpen}
                 >
@@ -3390,7 +3476,7 @@ export default function App() {
               )}
               {!showTeamSettings && (
                 <div
-                  className={`loom-settings-drawer-slot${agentSettingsOpen ? " is-open" : ""}`}
+                  className={`crewbot-settings-drawer-slot${agentSettingsOpen ? " is-open" : ""}`}
                   aria-hidden={!agentSettingsOpen}
                   inert={!agentSettingsOpen}
                 >
@@ -3453,7 +3539,7 @@ export default function App() {
       )}
 
       {picker !== null && (
-        <Suspense fallback={<div className="loom-route-loading" role="status">Opening file picker</div>}>
+        <Suspense fallback={<div className="crewbot-route-loading" role="status">Opening file picker</div>}>
           <FilePicker
             open
             mode={picker === "workspace" ? "workspace" : "attach"}
@@ -3480,10 +3566,10 @@ export default function App() {
               ? `Clear ${pendingSidebarConfirmation.agent.name}'s chat?`
               : `Delete ${pendingSidebarConfirmation.agent.name} Agent?`}
           description={pendingSidebarConfirmation.kind === "delete-chat"
-            ? `“${pendingSidebarConfirmation.conversation.title}” and its messages will be removed from Loom. This cannot be undone.`
+            ? `“${pendingSidebarConfirmation.conversation.title}” and its messages will be removed from CrewBot. This cannot be undone.`
             : pendingSidebarConfirmation.kind === "clear-yarn-chat"
               ? `This removes the messages from ${pendingSidebarConfirmation.agent.name}'s Agent chat while keeping the Agent, its chat setup, and files on disk.`
-              : `This removes ${pendingSidebarConfirmation.agent.name} from Loom and deletes its one-to-one chat. Existing team chat history and files on disk stay, and this Agent is removed from team rosters.`}
+              : `This removes ${pendingSidebarConfirmation.agent.name} from CrewBot and deletes its one-to-one chat. Existing team chat history and files on disk stay, and this Agent is removed from team rosters.`}
           confirmLabel={pendingSidebarConfirmation.kind === "delete-chat"
             ? "Delete chat"
             : pendingSidebarConfirmation.kind === "clear-yarn-chat"
@@ -3499,7 +3585,7 @@ export default function App() {
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <div className="text-sm font-medium">Keep shared memory</div>
-                  <div className="mt-0.5 text-xs text-muted-foreground">Leave Loom's saved note in place.</div>
+                  <div className="mt-0.5 text-xs text-muted-foreground">Leave CrewBot's saved note in place.</div>
                 </div>
                 <Switch
                   checked={keepYarnSharedMemory}
@@ -3509,7 +3595,7 @@ export default function App() {
                 />
               </div>
               <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                Loom stores one saved memory note shared across all Agents. Turning this off clears that shared note too. Files already on disk remain untouched.
+                CrewBot stores one saved memory note shared across all Agents. Turning this off clears that shared note too. Files already on disk remain untouched.
               </p>
             </div>
           )}
@@ -3633,7 +3719,7 @@ const MessageHistory = memo(function MessageHistory({
       await onDeleteMessage(pendingDelete.id);
       setPendingDelete(null);
     } catch {
-      setDeleteError("Loom couldn't delete this message. Try again.");
+      setDeleteError("CrewBot couldn't delete this message. Try again.");
     } finally {
       setDeleting(false);
     }
@@ -3716,7 +3802,7 @@ const MessageHistory = memo(function MessageHistory({
       ))}
       {pendingDelete && (
         <div
-          className="loom-dialog-backdrop fixed inset-0 z-[100] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+          className="crewbot-dialog-backdrop fixed inset-0 z-[100] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
           role="presentation"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget && !deleting) setPendingDelete(null);
@@ -3729,7 +3815,7 @@ const MessageHistory = memo(function MessageHistory({
             aria-labelledby="delete-message-title"
             aria-describedby="delete-message-description"
             tabIndex={-1}
-            className="loom-dialog-panel w-full max-w-sm rounded-2xl border border-border bg-popover p-5 text-popover-foreground shadow-2xl outline-none"
+            className="crewbot-dialog-panel w-full max-w-sm rounded-2xl border border-border bg-popover p-5 text-popover-foreground shadow-2xl outline-none"
           >
             <h2 id="delete-message-title" className="text-base font-semibold">Delete this message?</h2>
             <p id="delete-message-description" className="mt-2 text-sm text-muted-foreground">
@@ -3780,7 +3866,7 @@ function McpApprovalBroadcast({
   const secondStep = Boolean(request.requires_second_approval
     && (request.first_approval_received || secondApprovalId === request.approval_id));
   const isLocalReplyGrant = Boolean(request.task_approval_label
-    && request.tool_name.startsWith("loom_local_")
+    && request.tool_name.startsWith("crewbot_local_")
     && !request.requires_second_approval);
   const secondsLeft = Math.max(0, Math.ceil((request.expires_at_ms - approvalClock) / 1000));
   const isAnswering = answeringApprovals.includes(request.approval_id);
@@ -3807,9 +3893,9 @@ function McpApprovalBroadcast({
       role="group"
       aria-label={`Tool approval: ${statusLabel}`}
       data-interaction-component="mcp-approval-broadcast"
-      className="loom-message-row mb-6 min-w-0 pr-8 text-xs text-muted-foreground"
+      className="crewbot-message-row mb-6 min-w-0 pr-8 text-xs text-muted-foreground"
     >
-      <section className="ml-[50px] w-[min(86%,64rem)] min-w-0 rounded-xl border border-border/70 bg-muted/20 px-3 py-2.5 text-foreground shadow-sm">
+      <section className="ml-[50px] w-[min(82%,52rem)] min-w-0 rounded-xl border border-border/70 bg-muted/20 px-3 py-2.5 text-foreground shadow-sm">
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant={status === "denied" || status === "expired" ? "destructive" : "secondary"}>
             {statusLabel}
@@ -3831,7 +3917,7 @@ function McpApprovalBroadcast({
               ? compactDangerReason
               : request.read_only
                 ? "Read only."
-                : ["loom_local_write_file", "loom_local_run_command"].includes(request.tool_name)
+                : ["crewbot_local_write_file", "crewbot_local_run_command"].includes(request.tool_name)
                   ? "Local file or command action."
                   : "May change app data."}
           {!request.requires_second_approval && (isLocalReplyGrant
@@ -3915,7 +4001,7 @@ function TeamReplyGroupView({
   const avatarStyle = (firstMeta?.agent_avatar_style as string | undefined) || agent?.avatar_style;
 
   return (
-    <div className="loom-message-row group mb-8 pr-8" data-loom-message>
+    <div className="crewbot-message-row group mb-8 pr-8" data-crewbot-message>
       <div className="mb-1 ml-[50px] flex items-center gap-2">
         <AgentIdentity
           agent={agent}
@@ -3943,6 +4029,7 @@ function TeamReplyGroupView({
                   showReasoning={showReasoning}
                   responseTimeMs={meta?.response_time_ms}
                   toolActivities={meta?.tool_activities}
+                  memorySaved={meta?.memory_saved === true}
                 />
               </div>
               <div className="flex min-w-0 items-end gap-3">
@@ -4049,7 +4136,7 @@ function MessageRow({
     const hasStatusBroadcast = Boolean(meta?.failed);
     return (
       <>
-        <div className={`loom-message-row group flex items-end justify-end gap-2 pr-8 ${assignedAgents.length > 0 || hasStatusBroadcast ? "mb-2" : "mb-6"}`} data-loom-message>
+        <div className={`crewbot-message-row group flex items-end justify-end gap-2 pr-8 ${assignedAgents.length > 0 || hasStatusBroadcast ? "mb-2" : "mb-6"}`} data-crewbot-message>
           <div className="mb-0.5 flex shrink-0 justify-end opacity-0 group-hover:opacity-100 focus-within:opacity-100">
             <Button
               variant="ghost"
@@ -4164,7 +4251,7 @@ function MessageRow({
   const badge = meta?.synthesis ? "lead" : "";
 
   return (
-    <div className="loom-message-row group mb-8 pr-8" data-loom-message>
+    <div className="crewbot-message-row group mb-8 pr-8" data-crewbot-message>
       <div className="mb-1 ml-[50px] flex items-center gap-2">
         <AgentIdentity
           agent={agent}
@@ -4182,6 +4269,7 @@ function MessageRow({
           showReasoning={showReasoning}
           responseTimeMs={meta?.response_time_ms}
           toolActivities={meta?.tool_activities}
+          memorySaved={meta?.memory_saved === true}
         />
       </div>
       <div className="flex min-w-0 items-end gap-3">

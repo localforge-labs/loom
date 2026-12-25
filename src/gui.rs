@@ -5,7 +5,7 @@ use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
 const MAIN_WINDOW_LABEL: &str = "main";
 const MEGATHREAD_PET_LABEL: &str = "megathread-pet";
-const MEGATHREAD_PET_STATE_EVENT: &str = "loom-megathread-pet-state";
+const MEGATHREAD_PET_STATE_EVENT: &str = "crewbot-megathread-pet-state";
 
 #[derive(Clone)]
 struct LocalAppUrl(tauri::Url);
@@ -68,7 +68,7 @@ pub(crate) fn is_allowed_external_url(url: &str) -> bool {
     parsed.host_str() == auth_base.host_str() && parsed.path() == google_init_path
 }
 
-/// A link that Loom may hand to the user's browser. Sign-in handoffs use the
+/// A link that CrewBot may hand to the user's browser. Sign-in handoffs use the
 /// stricter allowlist above; normal Markdown links only need a safe web scheme.
 fn is_openable_link(url: &tauri::Url) -> bool {
     if !url.username().is_empty() || url.password().is_some() {
@@ -125,7 +125,7 @@ pub(crate) fn launch_system_browser(url: &str) -> Result<(), String> {
 #[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
     if !is_allowed_external_url(&url) {
-        return Err("Only Loom’s approved sign-in pages can be opened here.".into());
+        return Err("Only CrewBot’s approved sign-in pages can be opened here.".into());
     }
 
     launch_system_browser(&url)
@@ -142,9 +142,9 @@ async fn set_megathread_pet_visible(
     let mut url = ui_url.0.clone();
     let app_port = url
         .port_or_known_default()
-        .ok_or_else(|| "Loom's local server URL has no port.".to_string())?;
+        .ok_or_else(|| "CrewBot's local server URL has no port.".to_string())?;
     url.query_pairs_mut()
-        .append_pair("loom-window", "megathread-pet");
+        .append_pair("crewbot-window", "megathread-pet");
     let (result_tx, result_rx) = tokio::sync::oneshot::channel();
 
     app.run_on_main_thread(move || {
@@ -187,7 +187,7 @@ async fn set_megathread_pet_visible(
                     }
                 });
                 let window = builder
-                    .title("Loom Assistant")
+                    .title("CrewBot Assistant")
                     .inner_size(720.0, 104.0)
                     .min_inner_size(520.0, 88.0)
                     .resizable(false)
@@ -199,7 +199,7 @@ async fn set_megathread_pet_visible(
                     .on_navigation(move |url| is_app_url(url, app_port))
                     .build()
                     .map_err(|error| {
-                        format!("Could not open the Loom Assistant window: {error}")
+                        format!("Could not open the CrewBot Assistant window: {error}")
                     })?;
                 let keep_above = window.clone();
                 window.on_window_event(move |event| {
@@ -213,13 +213,15 @@ async fn set_megathread_pet_visible(
             // geometry so an upgrade does not preserve the old stacked layout.
             window
                 .set_size(tauri::LogicalSize::new(880.0, 104.0))
-                .map_err(|error| format!("Could not resize the Loom Assistant window: {error}"))?;
+                .map_err(|error| {
+                    format!("Could not resize the CrewBot Assistant window: {error}")
+                })?;
             window.set_always_on_top(true).map_err(|error| {
-                format!("Could not keep Loom Assistant above other windows: {error}")
+                format!("Could not keep CrewBot Assistant above other windows: {error}")
             })?;
             window.show().map_err(|error| error.to_string())?;
             window.set_always_on_top(true).map_err(|error| {
-                format!("Could not keep Loom Assistant above other windows: {error}")
+                format!("Could not keep CrewBot Assistant above other windows: {error}")
             })?;
             let _ = app_for_main.emit_to(
                 MAIN_WINDOW_LABEL,
@@ -230,18 +232,18 @@ async fn set_megathread_pet_visible(
         })();
         let _ = result_tx.send(result);
     })
-    .map_err(|error| format!("Could not open the Loom Assistant window: {error}"))?;
+    .map_err(|error| format!("Could not open the CrewBot Assistant window: {error}"))?;
 
     result_rx
         .await
-        .map_err(|_| "Could not open the Loom Assistant window.".to_string())?
+        .map_err(|_| "Could not open the CrewBot Assistant window.".to_string())?
 }
 
 #[tauri::command]
 fn focus_megathread(app: tauri::AppHandle) -> Result<(), String> {
     let window = app
         .get_webview_window(MAIN_WINDOW_LABEL)
-        .ok_or_else(|| "Loom's main window is not available.".to_string())?;
+        .ok_or_else(|| "CrewBot's main window is not available.".to_string())?;
     window.show().map_err(|error| error.to_string())?;
     window.set_focus().map_err(|error| error.to_string())
 }
@@ -262,11 +264,11 @@ pub(crate) async fn focus_existing_main_window(runtime: DesktopRuntime) -> Resul
             })();
             let _ = result_tx.send(result);
         })
-        .map_err(|error| format!("Could not bring Loom's window forward: {error}"))?;
+        .map_err(|error| format!("Could not bring CrewBot's window forward: {error}"))?;
 
     result_rx
         .await
-        .map_err(|_| "Could not bring Loom's window forward.".to_string())?
+        .map_err(|_| "Could not bring CrewBot's window forward.".to_string())?
 }
 
 pub(crate) fn restart(runtime: DesktopRuntime) {
@@ -274,7 +276,7 @@ pub(crate) fn restart(runtime: DesktopRuntime) {
 }
 
 /// Sign-in handoffs keep the established system-browser path even when the
-/// Loom Browser tab is selected, because its profile cannot complete Loom's
+/// CrewBot Browser tab is selected, because its profile cannot complete CrewBot's
 /// callback.
 fn navigation_link_mode(url: &tauri::Url) -> LinkOpenMode {
     if is_allowed_external_url(url.as_str()) {
@@ -293,7 +295,7 @@ fn dispatch_link(browser: Arc<crate::browser::BrowserBridge>, url: tauri::Url, m
                 launch_system_browser(url.as_str())
             };
         if let Err(error) = result {
-            eprintln!("Loom: could not open web link: {error}");
+            eprintln!("CrewBot: could not open web link: {error}");
         }
     });
 }
@@ -309,7 +311,7 @@ fn create_main_window(runtime: &DesktopRuntime) -> Result<tauri::WebviewWindow, 
         MAIN_WINDOW_LABEL,
         WebviewUrl::External(runtime.app_url.clone()),
     )
-    .title("Loom")
+    .title("CrewBot")
     .inner_size(1280.0, 820.0)
     .min_inner_size(900.0, 620.0)
     .resizable(true)
@@ -345,7 +347,7 @@ fn create_main_window(runtime: &DesktopRuntime) -> Result<tauri::WebviewWindow, 
 }
 
 /// Run the React frontend in Tauri's native desktop window and keep external
-/// links from replacing the Loom interface.
+/// links from replacing the CrewBot interface.
 pub fn run(port: u16, state: Arc<AppState>) -> anyhow::Result<()> {
     let app_url = tauri::Url::parse(&format!("http://127.0.0.1:{port}"))?;
     let browser = state.browser.clone();
@@ -404,7 +406,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_loopback_loom_origin_stays_in_the_main_window() {
+    fn only_the_loopback_crewbot_origin_stays_in_the_main_window() {
         let port = 8787;
         assert!(is_app_url(
             &tauri::Url::parse("http://127.0.0.1:8787/").unwrap(),

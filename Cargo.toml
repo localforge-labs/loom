@@ -1,9 +1,9 @@
 [package]
-name = "loom"
-version = "0.2.65"
+name = "crewbot"
+version = "0.2.66"
 edition = "2021"
-description = "Local-first desktop workspace for AI chats, Yarns, and Yarn teams"
-repository = "https://github.com/localforge-labs/loom"
+description = "CrewBot is a local-first desktop workspace for AI chats and coordinated agent teams"
+repository = "https://github.com/localforge-labs/CrewBot"
 
 [dependencies]
 axum = { version = "0.8", features = ["ws"] }
@@ -32,6 +32,7 @@ anyhow = "1"
 futures-util = "0.3"
 tauri = { version = "2", features = ["unstable"] }
 rmcp = { version = "3.13.0", default-features = false, features = ["macros", "client", "server", "auth", "reqwest", "transport-io", "transport-streamable-http-client-reqwest", "transport-streamable-http-server"] }
+oauth2 = { version = "5.0", default-features = false }
 async-trait = "0.1"
 schemars = "1.2.3"
 portable-pty = "0.9.0"
@@ -43,7 +44,7 @@ pipewire = "=0.10.1"
 x11-dl = "=2.21.0"
 
 [build-dependencies]
-tauri-build = { version = "2" }
+tauri-build = { version = "2", features = [] }
 
 [profile.release]
 opt-level = "s"

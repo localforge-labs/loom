@@ -10,7 +10,7 @@ fn main() {
                 .all(|character| character.is_ascii_digit()),
         "BUILD_NUMBER must contain a non-negative integer"
     );
-    println!("cargo:rustc-env=LOOM_BUILD_NUMBER={build_number}");
+    println!("cargo:rustc-env=CREWBOT_BUILD_NUMBER={build_number}");
     tauri_build::try_build(
         tauri_build::Attributes::new().app_manifest(
             tauri_build::AppManifest::new()

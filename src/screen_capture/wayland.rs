@@ -11,7 +11,7 @@ use ashpd::desktop::{
 use std::sync::OnceLock;
 
 // Keep only the portal's transient, application-scoped token in memory. The
-// portal can restore control for another screen session while Loom is open;
+// portal can restore control for another screen session while CrewBot is open;
 // nothing is written to disk and the OS still owns the consent decision.
 static REMOTE_DESKTOP_RESTORE_TOKEN: OnceLock<Mutex<Option<String>>> = OnceLock::new();
 
@@ -113,7 +113,7 @@ pub(super) fn open_session(
                             .set_multiple(false)
                             // Keep the compositor's real pointer visible and
                             // receive its position as PipeWire metadata so
-                            // Loom can yield when a person takes control.
+                            // CrewBot can yield when a person takes control.
                             .set_cursor_mode(CursorMode::METADATA),
                     ),
                     "Could not select a screen",

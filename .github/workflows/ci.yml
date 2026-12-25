@@ -15,7 +15,7 @@ concurrency:
 jobs:
   build-and-check:
     name: Build app and web interface
-    # PipeWire 1.x headers are needed by Loom's locked Rust bindings; Jammy's PipeWire 0.3.48 is too old.
+    # PipeWire 1.x headers are needed by CrewBot's locked Rust bindings; Jammy's PipeWire 0.3.48 is too old.
     # Ubuntu 24.04 is therefore the oldest supported AppImage build environment for this dependency set.
     runs-on: ubuntu-24.04
 
@@ -84,7 +84,7 @@ jobs:
         run: cargo build --release --locked
 
       - name: Package Linux installer archive
-        run: ./scripts/package-linux.sh "$RUNNER_TEMP/loom-release"
+        run: ./scripts/package-linux.sh "$RUNNER_TEMP/crewbot-release"
 
       - name: Build Linux AppImage
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
@@ -97,14 +97,14 @@ jobs:
             --no-sign
           appimage=$(find target/release/bundle/appimage -maxdepth 1 -type f -name '*.AppImage' -print -quit)
           test -n "$appimage"
-          install -m 0755 "$appimage" "$RUNNER_TEMP/loom-release/$(basename "$appimage")"
+          install -m 0755 "$appimage" "$RUNNER_TEMP/crewbot-release/$(basename "$appimage")"
 
       - name: Upload Linux release assets
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         uses: actions/upload-artifact@v7
         with:
-          name: loom-linux-release
-          path: ${{ runner.temp }}/loom-release/*
+          name: crewbot-linux-release
+          path: ${{ runner.temp }}/crewbot-release/*
           if-no-files-found: error
           retention-days: 1
 
@@ -121,7 +121,7 @@ jobs:
           # The upstream artifact client emits only this Node 24 Buffer deprecation.
           NODE_OPTIONS: --disable-warning=DEP0005
         with:
-          name: loom-linux-release
+          name: crewbot-linux-release
           path: release
 
       - name: Verify installer archive contents
@@ -130,9 +130,9 @@ jobs:
           appimage=$(find release -maxdepth 1 -type f -name '*.AppImage' -print -quit)
           test -n "$archive"
           test -n "$appimage"
-          tar -tzf "$archive" > "$RUNNER_TEMP/loom-archive-contents.txt"
-          grep -Eq '/install\.sh$' "$RUNNER_TEMP/loom-archive-contents.txt"
-          grep -Eq '/README\.md$' "$RUNNER_TEMP/loom-archive-contents.txt"
+          tar -tzf "$archive" > "$RUNNER_TEMP/crewbot-archive-contents.txt"
+          grep -Eq '/install\.sh$' "$RUNNER_TEMP/crewbot-archive-contents.txt"
+          grep -Eq '/README\.md$' "$RUNNER_TEMP/crewbot-archive-contents.txt"
           file "$appimage" | grep -q 'ELF 64-bit'
 
   publish-linux:
@@ -150,7 +150,7 @@ jobs:
           # The upstream artifact client emits only this Node 24 Buffer deprecation.
           NODE_OPTIONS: --disable-warning=DEP0005
         with:
-          name: loom-linux-release
+          name: crewbot-linux-release
           path: release
 
       - name: Publish GitHub release
@@ -166,9 +166,11 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --clobber
           else
+            notes_file="release-notes/${GITHUB_REF_NAME}.md"
+            test -f "$notes_file"
             gh release create "$GITHUB_REF_NAME" "$archive" "$appimage" \
               --repo "$GITHUB_REPOSITORY" \
-              --title "Loom $GITHUB_REF_NAME" \
-              --generate-notes \
+              --title "CrewBot $GITHUB_REF_NAME" \
+              --notes-file "$notes_file" \
               --verify-tag
           fi

@@ -5,18 +5,18 @@ import path from "node:path";
 
 function moonshineWorkerBundling(): Plugin {
   return {
-    name: "loom-moonshine-worker-bundling",
+    name: "crewbot-moonshine-worker-bundling",
     enforce: "pre",
     transform(code, id) {
       const normalizedId = id.replaceAll("\\", "/");
       if (normalizedId.endsWith("/@moonshine-ai/moonshine-wasm/dist/stt-worker-host.js")) {
         const packageWorker = "this.worker = spawnModuleWorker(new URL('./stt-worker.js', import.meta.url));";
         if (!code.includes(packageWorker)) {
-          this.error("The pinned Moonshine STT worker entry changed; update Loom's worker bundling adapter.");
+          this.error("The pinned Moonshine STT worker entry changed; update CrewBot's worker bundling adapter.");
         }
         const packageError = "const error = new Error(event.message || 'STT worker failed');";
         if (!code.includes(packageError)) {
-          this.error("The pinned Moonshine worker error handler changed; update Loom's diagnostics adapter.");
+          this.error("The pinned Moonshine worker error handler changed; update CrewBot's diagnostics adapter.");
         }
         return code.replace(
           packageWorker,
@@ -29,21 +29,21 @@ function moonshineWorkerBundling(): Plugin {
       if (normalizedId.endsWith("/@moonshine-ai/moonshine-wasm/dist/stt-worker.js")) {
         const packageErrorFormatter = "const message = err instanceof Error ? err.message : String(err);";
         if (!code.includes(packageErrorFormatter)) {
-          this.error("The pinned Moonshine STT worker error formatter changed; update Loom's diagnostics adapter.");
+          this.error("The pinned Moonshine STT worker error formatter changed; update CrewBot's diagnostics adapter.");
         }
         const packageWasmLocator = `const moduleOptions = {
         locateFile: (path) => new URL(path, msg.wasmBaseUrl).href,
     };`;
         if (!code.includes(packageWasmLocator)) {
-          this.error("The pinned Moonshine STT WASM loader changed; update Loom's asset adapter.");
+          this.error("The pinned Moonshine STT WASM loader changed; update CrewBot's asset adapter.");
         }
         const packageLoadTranscriber = "async function loadTranscriber(msg) {";
         if (!code.includes(packageLoadTranscriber)) {
-          this.error("The pinned Moonshine transcriber loader changed; update Loom's diagnostics adapter.");
+          this.error("The pinned Moonshine transcriber loader changed; update CrewBot's diagnostics adapter.");
         }
         const packageStoreTranscriber = "transcribers.set(msg.transcriberId, next);";
         if (!code.includes(packageStoreTranscriber)) {
-          this.error("The pinned Moonshine transcriber setup changed; update Loom's diagnostics adapter.");
+          this.error("The pinned Moonshine transcriber setup changed; update CrewBot's diagnostics adapter.");
         }
         const diagnosticFormatter = [
           "const nativeLoadDiagnostics = [];",
@@ -68,7 +68,7 @@ function moonshineWorkerBundling(): Plugin {
         ].join("\n");
         return `import moonshineWasmUrl from '@moonshine-ai/moonshine-wasm/moonshine.wasm?url';\n${diagnosticFormatter}${code
           .replace(packageWasmLocator, "const moduleOptions = { locateFile: () => moonshineWasmUrl };")
-          .replace(packageLoadTranscriber, `${packageLoadTranscriber}\n    nativeLoadDiagnostics.length = 0;\n    if (globalThis.crossOriginIsolated === false || typeof SharedArrayBuffer === 'undefined') {\n        throw new Error('The speech worker is missing the isolation support required for local recognition. Restart Loom after updating.');\n    }`)
+          .replace(packageLoadTranscriber, `${packageLoadTranscriber}\n    nativeLoadDiagnostics.length = 0;\n    if (globalThis.crossOriginIsolated === false || typeof SharedArrayBuffer === 'undefined') {\n        throw new Error('The speech worker is missing the isolation support required for local recognition. Restart CrewBot after updating.');\n    }`)
           .replace(packageStoreTranscriber, `${packageStoreTranscriber}\n    nativeLoadDiagnostics.length = 0;`)
           .replaceAll(packageErrorFormatter, "const message = describeError(err);")}`;
       }
@@ -77,16 +77,16 @@ function moonshineWorkerBundling(): Plugin {
         const packageNodeBootstrap =
           'if(ENVIRONMENT_IS_NODE){const{createRequire}=await import("module");var require=createRequire(import.meta.url);var worker_threads=require("worker_threads");global.Worker=worker_threads.Worker;ENVIRONMENT_IS_WORKER=!worker_threads.isMainThread;ENVIRONMENT_IS_PTHREAD=ENVIRONMENT_IS_WORKER&&worker_threads["workerData"]=="em-pthread"}';
         if (!code.includes(packageNodeBootstrap)) {
-          this.error("The pinned Moonshine browser entry changed; review Loom's browser compatibility adapter.");
+          this.error("The pinned Moonshine browser entry changed; review CrewBot's browser compatibility adapter.");
         }
         const packagePthreadNodeFlag =
           "if (isNode) isPthread = (await import('worker_threads')).workerData === 'em-pthread';";
         if (!code.includes(packagePthreadNodeFlag)) {
-          this.error("The pinned Moonshine worker runtime changed; review Loom's browser compatibility adapter.");
+          this.error("The pinned Moonshine worker runtime changed; review CrewBot's browser compatibility adapter.");
         }
         const packageThreadPool = "var pthreadPoolSize=navigator.hardwareConcurrency;";
         if (!code.includes(packageThreadPool)) {
-          this.error("The pinned Moonshine pthread pool changed; review Loom's worker resource cap.");
+          this.error("The pinned Moonshine pthread pool changed; review CrewBot's worker resource cap.");
         }
         return code
           .replace(packageNodeBootstrap, "")
@@ -116,11 +116,11 @@ function moonshineWorkerBundling(): Plugin {
 }
 
 const megathreadVoiceIsolation: Plugin = {
-  name: "loom-megathread-voice-isolation",
+  name: "crewbot-megathread-voice-isolation",
   configureServer(server) {
     server.middlewares.use((request, response, next) => {
       const url = new URL(request.url || "/", "http://localhost");
-      if (url.searchParams.get("loom-window") === "megathread-pet") {
+      if (url.searchParams.get("crewbot-window") === "megathread-pet") {
         response.setHeader("Cross-Origin-Opener-Policy", "same-origin");
         response.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
       }

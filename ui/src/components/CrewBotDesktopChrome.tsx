@@ -23,8 +23,8 @@ async function copyText(text: string) {
   helper.remove();
 }
 
-/** Replaces WebKit's plain title hints and context menu inside Loom's own UI. */
-export default function LoomDesktopChrome() {
+/** Replaces WebKit's plain title hints and context menu inside CrewBot's own UI. */
+export default function CrewBotDesktopChrome() {
   const [tooltip, setTooltip] = useState<{ text: string; x: number; y: number } | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -35,7 +35,7 @@ export default function LoomDesktopChrome() {
     if (!root) return;
 
     const upgradeTitle = (element: Element) => {
-      if (element.matches("iframe") || element.closest(".loom-browser-content, [data-native-context-menu]")) return;
+      if (element.matches("iframe") || element.closest(".crewbot-browser-content, [data-native-context-menu]")) return;
       const title = element.getAttribute("title")?.trim();
       if (!title) return;
       const hasAccessibleName = Boolean(
@@ -49,7 +49,7 @@ export default function LoomDesktopChrome() {
       } else if (!element.hasAttribute("aria-description")) {
         element.setAttribute("aria-description", title);
       }
-      element.setAttribute("data-loom-tooltip", title);
+      element.setAttribute("data-crewbot-tooltip", title);
       element.removeAttribute("title");
     };
     root.querySelectorAll("[title]").forEach(upgradeTitle);
@@ -74,9 +74,9 @@ export default function LoomDesktopChrome() {
     };
     const showFor = (target: EventTarget | null, delay = 330) => {
       if (!(target instanceof Element) || !root.contains(target)) return;
-      if (target.closest("iframe, .loom-browser-content, [data-native-context-menu]")) return;
-      const trigger = target.closest<HTMLElement>("[data-loom-tooltip]");
-      const text = trigger?.dataset.loomTooltip?.trim();
+      if (target.closest("iframe, .crewbot-browser-content, [data-native-context-menu]")) return;
+      const trigger = target.closest<HTMLElement>("[data-crewbot-tooltip]");
+      const text = trigger?.dataset.crewbotTooltip?.trim();
       if (!trigger || !text) return;
       if (showTimer.current !== null) window.clearTimeout(showTimer.current);
       showTimer.current = window.setTimeout(() => {
@@ -89,14 +89,14 @@ export default function LoomDesktopChrome() {
     };
     const pointerOver = (event: PointerEvent) => showFor(event.target);
     const pointerOut = (event: PointerEvent) => {
-      const from = event.target instanceof Element ? event.target.closest("[data-loom-tooltip]") : null;
-      const to = event.relatedTarget instanceof Element ? event.relatedTarget.closest("[data-loom-tooltip]") : null;
+      const from = event.target instanceof Element ? event.target.closest("[data-crewbot-tooltip]") : null;
+      const to = event.relatedTarget instanceof Element ? event.relatedTarget.closest("[data-crewbot-tooltip]") : null;
       if (from !== to) clearTooltip();
     };
     const focusIn = (event: FocusEvent) => showFor(event.target, 180);
     const focusOut = (event: FocusEvent) => {
-      const to = event.relatedTarget instanceof Element ? event.relatedTarget.closest("[data-loom-tooltip]") : null;
-      const from = event.target instanceof Element ? event.target.closest("[data-loom-tooltip]") : null;
+      const to = event.relatedTarget instanceof Element ? event.relatedTarget.closest("[data-crewbot-tooltip]") : null;
+      const from = event.target instanceof Element ? event.target.closest("[data-crewbot-tooltip]") : null;
       if (from !== to) clearTooltip();
     };
     root.addEventListener("pointerover", pointerOver);
@@ -127,7 +127,7 @@ export default function LoomDesktopChrome() {
       if (target.closest("input, textarea, select, [contenteditable='true'], [role='textbox'], iframe, [data-native-context-menu]")) return;
       const selection = window.getSelection()?.toString().trim() || "";
       const modifier = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
-      const message = target.closest<HTMLElement>("[data-loom-message]")
+      const message = target.closest<HTMLElement>("[data-crewbot-message]")
         ?.querySelector<HTMLElement>("[data-slot='bubble-content']")?.innerText.trim() || "";
       const link = target.closest<HTMLAnchorElement>("a[href]");
       const items: MenuAction[] = [];
@@ -195,9 +195,9 @@ export default function LoomDesktopChrome() {
 
   return (
     <>
-      {tooltip && <div className="loom-desktop-tooltip" role="tooltip" style={{ left: tooltip.x, top: tooltip.y }}>{tooltip.text}</div>}
+      {tooltip && <div className="crewbot-desktop-tooltip" role="tooltip" style={{ left: tooltip.x, top: tooltip.y }}>{tooltip.text}</div>}
       {contextMenu && (
-        <div ref={menuRef} className="loom-context-menu" role="menu" aria-label="Loom actions" style={{ left: contextMenu.x, top: contextMenu.y }}>
+        <div ref={menuRef} className="crewbot-context-menu" role="menu" aria-label="CrewBot actions" style={{ left: contextMenu.x, top: contextMenu.y }}>
           {contextMenu.items.map((item) => (
             <button key={item.label} type="button" role="menuitem" onClick={() => { item.run(); setContextMenu(null); }}>
               <span>{item.label}</span>

@@ -78,9 +78,9 @@ export default function FilePicker({
   const chosen = Object.values(selected);
 
   return (
-    <div className="loom-dialog-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6 backdrop-blur-sm" onMouseDown={onClose}>
+    <div className="crewbot-dialog-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6 backdrop-blur-sm" onMouseDown={onClose}>
       <div
-        className="loom-dialog-panel flex h-[660px] w-full max-w-[840px] flex-col overflow-hidden rounded-xl border border-border bg-background shadow-lg"
+        className="crewbot-dialog-panel flex h-[660px] w-full max-w-[840px] flex-col overflow-hidden rounded-xl border border-border bg-background shadow-lg"
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-3 border-b border-border px-4 py-3">

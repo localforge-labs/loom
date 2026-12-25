@@ -4,6 +4,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 import { Label } from "@/components/ui/label";
@@ -12,17 +13,22 @@ import {
   Cloud,
   Eye,
   EyeOff,
+  Globe,
   Loader2,
   Link2,
   Lock,
   Mail,
+  MessageSquare,
+  MessageSquareText,
   ShieldCheck,
+  Terminal,
   Upload,
   UserRound,
+  type LucideIcon,
 } from "@/components/ui/icons";
 import { Account, api } from "../api";
 import ConnectedServersCard from "./ConnectedServersCard";
-import { authClient, getSignedInAccount } from "../auth";
+import { authClient, getSignedInAccount, sendEmailVerificationCode, verifyEmailCode } from "../auth";
 import AgentAvatar from "./AgentAvatar";
 import {
   createUserAvatarDataUrl,
@@ -32,18 +38,213 @@ import {
   USER_AVATAR_STYLES,
   UserAvatarStyle,
 } from "./profileAvatars";
-import { getYarnColorName, YARN_COLORS } from "./agentAvatars";
+import { getFaceColorName, FACE_COLORS } from "./agentAvatars";
 
 type Mode = "login" | "signup";
-const GOOGLE_AUTH_UI_ENABLED = false;
-const AUTH_FACE_ORBITS = [
-  { rotation: 0, phase: -Math.PI / 2, direction: 1 },
-  { rotation: Math.PI / 3, phase: 0, direction: 1 },
-  { rotation: -Math.PI / 3, phase: Math.PI, direction: 1 },
-  { rotation: 0, phase: Math.PI / 2, direction: 1 },
+const GOOGLE_AUTH_UI_ENABLED = true;
+const AUTH_FLOW_NODES = [
+  { kind: "activity", activity: "sender", title: "YOU", message: "Review this change", x: 86, y: 74 },
+  { kind: "agent", shape: "circle", role: "Planner", x: 104, y: 232, color: FACE_COLORS[0].value },
+  { kind: "agent", shape: "triangle", role: "Builder", x: 270, y: 106, color: FACE_COLORS[2].value },
+  { kind: "activity", activity: "permission", title: "Approval needed", message: "Allow terminal access?", x: 405, y: 224 },
+  { kind: "activity", activity: "terminal", title: "crewbot_local_run_command", message: "git diff --stat", x: 286, y: 354 },
+  { kind: "agent", shape: "diamond", role: "Coordinator", x: 455, y: 350, color: FACE_COLORS[5].value },
+  { kind: "activity", activity: "browser", title: "Browser", message: "Check release notes", x: 592, y: 92 },
+  { kind: "agent", shape: "star", role: "Reviewer", x: 612, y: 240, color: FACE_COLORS[7].value },
+  { kind: "activity", activity: "response", title: "Builder", message: "Here’s the short summary.", x: 675, y: 352 },
+] as const satisfies readonly AuthFlowNode[];
+const AUTH_FLOW_EDGES = [
+  { from: 0, to: 1, bend: -12 },
+  { from: 1, to: 2, bend: -14 },
+  { from: 2, to: 3, bend: 12 },
+  { from: 3, to: 4, bend: 18 },
+  { from: 3, to: 5, bend: -10 },
+  { from: 4, to: 5, bend: -12 },
+  { from: 5, to: 6, bend: -20 },
+  { from: 6, to: 7, bend: 10 },
+  { from: 7, to: 8, bend: 14 },
+  { from: 2, to: 6, bend: -22 },
+  { from: 8, to: 1, bend: 32 },
 ] as const;
-const AUTH_ORBIT_DURATION_MS = 36_000;
-const AUTH_ORBIT_FLATTENING = 0.46;
+
+type AuthFlowActivityKind = "sender" | "permission" | "terminal" | "browser" | "response";
+type AuthFlowNode =
+  | { kind: "agent"; shape: UserAvatarStyle; role: string; x: number; y: number; color: string }
+  | { kind: "activity"; activity: AuthFlowActivityKind; title: string; message: string; x: number; y: number };
+const AUTH_FLOW_SIZE = { width: 760, height: 420 } as const;
+const AUTH_FLOW_ACTIVITY_FRAMES: Record<AuthFlowActivityKind, { width: number; height: number }> = {
+  sender: { width: 154, height: 64 },
+  permission: { width: 174, height: 140 },
+  terminal: { width: 174, height: 88 },
+  browser: { width: 184, height: 106 },
+  response: { width: 166, height: 70 },
+};
+const AUTH_FLOW_AGENT_FRAME = 96;
+const AUTH_FLOW_ACTIVITY_ICONS: Record<AuthFlowActivityKind, LucideIcon> = {
+  sender: MessageSquare,
+  permission: ShieldCheck,
+  terminal: Terminal,
+  browser: Globe,
+  response: MessageSquareText,
+};
+
+function AuthFlowAnimation() {
+  const flowPath = (from: number, to: number, bend: number) => {
+    const source = AUTH_FLOW_NODES[from];
+    const target = AUTH_FLOW_NODES[to];
+    const dx = target.x - source.x;
+    const dy = target.y - source.y;
+    const distance = Math.hypot(dx, dy);
+    const ux = dx / distance;
+    const uy = dy / distance;
+    const nx = -uy;
+    const ny = ux;
+    const insetFor = (node: AuthFlowNode) => {
+      if (node.kind === "agent") return AUTH_FLOW_AGENT_FRAME / 2;
+      const frame = AUTH_FLOW_ACTIVITY_FRAMES[node.activity];
+      const xInset = frame.width / (2 * Math.max(Math.abs(ux), 0.0001));
+      const yInset = frame.height / (2 * Math.max(Math.abs(uy), 0.0001));
+      return Math.min(xInset, yInset);
+    };
+    const startX = source.x + ux * insetFor(source);
+    const startY = source.y + uy * insetFor(source);
+    const endX = target.x - ux * insetFor(target);
+    const endY = target.y - uy * insetFor(target);
+    const spanX = endX - startX;
+    const spanY = endY - startY;
+    const c1x = startX + spanX * 0.34 + nx * bend;
+    const c1y = startY + spanY * 0.34 + ny * bend;
+    const c2x = startX + spanX * 0.66 + nx * bend;
+    const c2y = startY + spanY * 0.66 + ny * bend;
+    return `M ${startX.toFixed(1)} ${startY.toFixed(1)} C ${c1x.toFixed(1)} ${c1y.toFixed(1)}, ${c2x.toFixed(1)} ${c2y.toFixed(1)}, ${endX.toFixed(1)} ${endY.toFixed(1)}`;
+  };
+
+  return (
+    <div
+      className="crewbot-auth-flow relative w-full max-w-[760px] shrink-0"
+      role="img"
+      aria-label="A wide, branching CrewBot workflow: a sender requests a review, agents coordinate, request permission to use tools, inspect a change in a terminal and browser, then return a response"
+    >
+      <div className="crewbot-auth-flow__canvas relative h-full w-full">
+        <svg className="crewbot-auth-flow__links" viewBox={`0 0 ${AUTH_FLOW_SIZE.width} ${AUTH_FLOW_SIZE.height}`} preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <marker id="crewbot-auth-flow-arrow" viewBox="0 0 8 8" refX="6.5" refY="4" markerWidth="5" markerHeight="5" orient="auto">
+              <path d="M 0 1 L 7 4 L 0 7 z" />
+            </marker>
+          </defs>
+          {AUTH_FLOW_EDGES.map((edge, index) => {
+            const path = flowPath(edge.from, edge.to, edge.bend);
+            return (
+              <g key={`${edge.from}-${edge.to}`}>
+                <path className="crewbot-auth-flow__track" d={path} markerEnd="url(#crewbot-auth-flow-arrow)" />
+                <path
+                  className="crewbot-auth-flow__pulse"
+                  d={path}
+                  style={{ animationDelay: `${-((index % 7) * 190)}ms` }}
+                />
+              </g>
+            );
+          })}
+          <path
+            className="crewbot-auth-flow__track crewbot-auth-flow__track--feedback"
+            d={flowPath(8, 1, 178)}
+            markerEnd="url(#crewbot-auth-flow-arrow)"
+          />
+          <path
+            className="crewbot-auth-flow__pulse crewbot-auth-flow__pulse--feedback"
+            d={flowPath(8, 1, 178)}
+            style={{ animationDelay: "-530ms" }}
+          />
+        </svg>
+        {AUTH_FLOW_NODES.map((node, index) => (
+          node.kind === "agent" ? (
+            <span
+              key={`agent-${node.shape}`}
+              className={`crewbot-auth-flow__node${node.shape === "diamond" ? " crewbot-auth-flow__node--hub" : ""}`}
+              style={{ left: `${(node.x / AUTH_FLOW_SIZE.width) * 100}%`, top: `${(node.y / AUTH_FLOW_SIZE.height) * 100}%` }}
+            >
+              <AgentAvatar
+                name={`CrewBot ${node.role}`}
+                avatarStyle={node.shape}
+                color={node.color}
+                size={72}
+                animated
+                className="crewbot-auth-flow__avatar"
+              />
+              <span className="crewbot-auth-flow__agent-label">{node.role}</span>
+            </span>
+          ) : (() => {
+            const ActivityIcon = AUTH_FLOW_ACTIVITY_ICONS[node.activity];
+            const frame = AUTH_FLOW_ACTIVITY_FRAMES[node.activity];
+            return (
+              <div
+                key={node.activity}
+                className={`crewbot-auth-flow__activity crewbot-auth-flow__activity--${node.activity}`}
+                style={{
+                  left: `${(node.x / AUTH_FLOW_SIZE.width) * 100}%`,
+                  top: `${(node.y / AUTH_FLOW_SIZE.height) * 100}%`,
+                  width: `max(${Math.min(frame.width, 104)}px, ${(frame.width / AUTH_FLOW_SIZE.width) * 100}cqw)`,
+                  minHeight: `max(${Math.min(frame.height, 56)}px, ${(frame.height / AUTH_FLOW_SIZE.width) * 100}cqw)`,
+                }}
+              >
+                {node.activity === "sender" && (
+                  <div className="crewbot-message-row crewbot-auth-flow__message-row">
+                    <span className="crewbot-auth-flow__bubble-label"><ActivityIcon size={11} />{node.title}</span>
+                    <Bubble variant="default" align="end" className="crewbot-auth-flow__bubble">
+                      <BubbleContent className="crewbot-auth-flow__bubble-content">{node.message}</BubbleContent>
+                    </Bubble>
+                  </div>
+                )}
+                {node.activity === "response" && (
+                  <div className="crewbot-message-row crewbot-auth-flow__message-row">
+                    <span className="crewbot-auth-flow__bubble-label"><ActivityIcon size={11} />{node.title} · RESPONSE</span>
+                    <Bubble variant="muted" align="start" className="crewbot-auth-flow__bubble">
+                      <BubbleContent className="crewbot-auth-flow__bubble-content">{node.message}</BubbleContent>
+                    </Bubble>
+                  </div>
+                )}
+                {node.activity === "permission" && (
+                  <div className="crewbot-auth-flow__approval">
+                    <div className="crewbot-auth-flow__approval-heading">
+                      <Badge variant="secondary"><ActivityIcon />{node.title}</Badge>
+                    </div>
+                    <p className="crewbot-auth-flow__approval-copy">Planner wants to use <code>crewbot_local_run_command</code></p>
+                    <p className="crewbot-auth-flow__approval-detail">{node.message}</p>
+                    <div className="crewbot-auth-flow__approval-actions">
+                      <Button type="button" size="xs" variant="outline" disabled>Deny</Button>
+                      <Button type="button" size="xs" disabled>Allow once</Button>
+                    </div>
+                  </div>
+                )}
+                {node.activity === "terminal" && (
+                  <div className="crewbot-auth-flow__tool-card">
+                    <div className="crewbot-auth-flow__tool-heading">
+                      <span className="crewbot-auth-flow__tool-title"><ActivityIcon /> Tool call</span>
+                      <Badge variant="outline">Done</Badge>
+                    </div>
+                    <pre className="crewbot-auth-flow__terminal-output"><span aria-hidden="true">$ </span>{node.message}</pre>
+                  </div>
+                )}
+                {node.activity === "browser" && (
+                  <div className="crewbot-auth-flow__browser-card">
+                    <div className="crewbot-auth-flow__browser-heading">
+                      <span className="crewbot-auth-flow__tool-title"><ActivityIcon /> {node.title}</span>
+                      <Badge variant="secondary">Open</Badge>
+                    </div>
+                    <div className="crewbot-auth-flow__browser-preview">
+                      <div className="crewbot-auth-flow__browser-url">crewbot.dev/releases/latest</div>
+                      <p>{node.message}</p>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function authError(error: unknown, fallback: string): Error {
   if (error instanceof Error) return error;
@@ -81,7 +282,7 @@ async function optimizeProfileImage(file: File): Promise<string> {
   try {
     bitmap = await createImageBitmap(file);
   } catch {
-    throw new Error("Loom could not open that image. Try a PNG, JPEG, or WebP file.");
+    throw new Error("CrewBot could not open that image. Try a PNG, JPEG, or WebP file.");
   }
 
   try {
@@ -150,72 +351,14 @@ export default function AccountPage({
   const [customImage, setCustomImage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [googleLinking, setGoogleLinking] = useState(false);
+  const [verificationCode, setVerificationCode] = useState("");
+  const [verificationSent, setVerificationSent] = useState(false);
+  const [pendingEmailVerification, setPendingEmailVerification] = useState<Account | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const authArtRef = useRef<HTMLDivElement | null>(null);
-  const authFaceRefs = useRef<Array<HTMLSpanElement | null>>([]);
   const fileInput = useRef<HTMLInputElement>(null);
   const signInCancelled = useRef(false);
   const googleLinkCancelled = useRef(false);
-
-  useEffect(() => {
-    const art = authArtRef.current;
-    if (!art) return;
-
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    let frameId = 0;
-    let startTime: number | null = null;
-
-    const positionFaces = (elapsedMs: number) => {
-      const { width, height } = art.getBoundingClientRect();
-      if (!width || !height) return;
-      const radiusX = width / 2;
-      const radiusY = height / 2;
-
-      AUTH_FACE_ORBITS.forEach((orbit, index) => {
-        const face = authFaceRefs.current[index];
-        if (!face) return;
-
-        const angle = orbit.phase + (elapsedMs / AUTH_ORBIT_DURATION_MS) * Math.PI * 2 * orbit.direction;
-        const localX = radiusX * Math.cos(angle);
-        const localY = radiusY * AUTH_ORBIT_FLATTENING * Math.sin(angle);
-        const cos = Math.cos(orbit.rotation);
-        const sin = Math.sin(orbit.rotation);
-        const x = localX * cos - localY * sin;
-        const y = localX * sin + localY * cos;
-        const behind = Math.sin(angle) < 0;
-
-        face.style.transform = "translate(-50%, -50%) translate(" + x + "px, " + y + "px) scale(" + (behind ? 0.94 : 1) + ")";
-        face.style.zIndex = behind ? "5" : "20";
-      });
-    };
-
-    const animate = (time: number) => {
-      if (reducedMotion.matches) {
-        positionFaces(0);
-        frameId = 0;
-        return;
-      }
-      startTime ??= time;
-      positionFaces(time - startTime);
-      frameId = window.requestAnimationFrame(animate);
-    };
-
-    const restartMotion = () => {
-      window.cancelAnimationFrame(frameId);
-      frameId = 0;
-      startTime = null;
-      positionFaces(0);
-      if (!reducedMotion.matches) frameId = window.requestAnimationFrame(animate);
-    };
-
-    restartMotion();
-    reducedMotion.addEventListener("change", restartMotion);
-    return () => {
-      window.cancelAnimationFrame(frameId);
-      reducedMotion.removeEventListener("change", restartMotion);
-    };
-  }, []);
 
   useEffect(() => {
     if (!account) return;
@@ -248,7 +391,7 @@ export default function AccountPage({
 
     setBusy(true);
     try {
-      const name = displayName.trim() || email.split("@")[0] || "Loom user";
+      const name = displayName.trim() || email.split("@")[0] || "CrewBot user";
       const result = mode === "signup"
         ? await api.signup(
             email.trim(),
@@ -257,9 +400,22 @@ export default function AccountPage({
             createUserAvatarDataUrl(DEFAULT_USER_AVATAR_STYLE, DEFAULT_USER_AVATAR_COLOR),
           )
         : await api.login(email.trim(), password);
-      onAuth(result.account);
       setPassword("");
       setConfirm("");
+      if (result.account.email_verified === false) {
+        setPendingEmailVerification(result.account);
+        setVerificationCode("");
+        setVerificationSent(false);
+        try {
+          await sendEmailVerificationCode(result.account.email);
+          setVerificationSent(true);
+          setNotice(`A verification code was sent to ${result.account.email}. Enter it to finish signing in.`);
+        } catch (verificationError) {
+          setError(authError(verificationError, "A verification code could not be sent. Use the button below to retry.").message);
+        }
+        return;
+      }
+      onAuth(result.account);
     } catch (err) {
       setError(authError(err, "Sign-in failed. Please try again.").message);
     } finally {
@@ -289,7 +445,7 @@ export default function AccountPage({
       if (!authorizationUrl) throw new Error("Google sign-in did not return a browser link.");
 
       await invoke("open_external_url", { url: authorizationUrl });
-      setNotice("Finish Google sign-in in your browser, then return to Loom.");
+      setNotice("Finish Google sign-in in your browser, then return to CrewBot.");
       const deadline = Date.now() + 5 * 60 * 1000;
       while (!signInCancelled.current && Date.now() < deadline) {
         const handoff = await api.googleOAuthHandoff(handoffState);
@@ -348,23 +504,23 @@ export default function AccountPage({
       }
 
       await invoke("open_external_url", { url: authorizationUrl });
-      setNotice("Finish connecting Google in your browser, then return to Loom.");
+      setNotice("Finish connecting Google in your browser, then return to CrewBot.");
       const deadline = Date.now() + 5 * 60 * 1000;
       while (!googleLinkCancelled.current && Date.now() < deadline) {
         const handoff = await api.googleOAuthHandoff(handoffState);
         if (handoff.status === "completed" && handoff.account) {
           if (!handoff.account.linked_providers?.includes("google")) {
-            throw new Error("Loom could not confirm that Google was connected.");
+            throw new Error("CrewBot could not confirm that Google was connected.");
           }
           onAuth(handoff.account);
-          setNotice("Google is connected to your Loom account.");
+          setNotice("Google is connected to your CrewBot account.");
           return;
         }
         if (handoff.status === "expired") {
           const current = await api.me().catch(() => null);
           if (current?.account.linked_providers?.includes("google")) {
             onAuth(current.account);
-            setNotice("Google is connected to your Loom account.");
+            setNotice("Google is connected to your CrewBot account.");
             return;
           }
           throw new Error("Google linking expired. Please try again.");
@@ -376,9 +532,9 @@ export default function AccountPage({
     } catch (err) {
       const message = authError(err, "Google could not be connected.").message;
       if (/different email|email mismatch/i.test(message)) {
-        setError("Choose the Google account that uses the same email address as this Loom account.");
+        setError("Choose the Google account that uses the same email address as this CrewBot account.");
       } else if (/already linked|already connected/i.test(message)) {
-        setError("That Google account is already connected to another Loom account.");
+        setError("That Google account is already connected to another CrewBot account.");
       } else {
         setError(message);
       }
@@ -392,6 +548,75 @@ export default function AccountPage({
   const cancelGoogleLink = () => {
     googleLinkCancelled.current = true;
   };
+
+  const sendVerificationCode = async (targetEmail = pendingEmailVerification?.email ?? account?.email) => {
+    if (!targetEmail) return;
+    setError("");
+    setNotice("");
+    setBusy(true);
+    try {
+      await sendEmailVerificationCode(targetEmail);
+      setVerificationSent(true);
+      setNotice(`A verification code was sent to ${targetEmail}.`);
+    } catch (err) {
+      setError(authError(err, "A verification code could not be sent.").message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const verifyAccountEmail = async () => {
+    const target = pendingEmailVerification ?? account;
+    if (!target) return;
+    const code = verificationCode.trim();
+    if (!/^\d{6}$/.test(code)) {
+      setError("Enter the six-digit code from your email.");
+      return;
+    }
+    setError("");
+    setNotice("");
+    setBusy(true);
+    try {
+      await verifyEmailCode(target.email, code);
+      const refreshed = target.auth_source === "neon"
+        ? await getSignedInAccount()
+        : (await api.me()).account;
+      if (!refreshed?.email_verified) {
+        throw new Error("The email service did not confirm verification yet. Try refreshing your account and checking the code.");
+      }
+      setVerificationCode("");
+      setVerificationSent(false);
+      setPendingEmailVerification(null);
+      onAuth(refreshed);
+      setNotice("Email verified. You can now connect Google.");
+    } catch (err) {
+      setError(authError(err, "That verification code could not be confirmed.").message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const useDifferentAccount = async () => {
+    setError("");
+    setNotice("");
+    setBusy(true);
+    try {
+      await api.logout();
+      setPendingEmailVerification(null);
+      setVerificationCode("");
+      setVerificationSent(false);
+    } catch (err) {
+      setError(authError(err, "Sign-out failed. Please try again.").message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (account?.email_verified === false && !pendingEmailVerification) {
+      void sendVerificationCode(account.email);
+    }
+  }, [account?.email, account?.email_verified, pendingEmailVerification]);
 
   const signOut = async () => {
     setError("");
@@ -421,19 +646,19 @@ export default function AccountPage({
     setNotice("");
     setBusy(true);
     try {
-      const name = displayName.trim() || account.email.split("@")[0] || "Loom user";
+      const name = displayName.trim() || account.email.split("@")[0] || "CrewBot user";
       let updated: Account;
       if (account.auth_source === "neon") {
         const result = await authClient.updateUser({ name, image: previewImage });
         if (result.error) throw authError(result.error, "Your profile could not be saved.");
         const signedIn = await getSignedInAccount();
-        if (!signedIn) throw new Error("Your Loom session ended before the profile could be confirmed.");
+        if (!signedIn) throw new Error("Your CrewBot session ended before the profile could be confirmed.");
         updated = signedIn;
       } else {
         updated = (await api.updateProfile(name, previewImage)).account;
       }
       onAuth(updated);
-      setNotice("Your profile is saved to your Loom account and will follow you to other devices.");
+      setNotice("Your profile is saved to your CrewBot account and will follow you to other devices.");
     } catch (err) {
       setError(authError(err, "Your profile could not be saved.").message);
     } finally {
@@ -466,7 +691,7 @@ export default function AccountPage({
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div className="space-y-1">
                 <h2 className="text-xl font-semibold tracking-tight">Your profile</h2>
-                <p className="text-sm text-muted-foreground">Make Loom feel like yours on every device.</p>
+                <p className="text-sm text-muted-foreground">Make CrewBot feel like yours on every device.</p>
               </div>
               <Badge variant="secondary"><Check /> Signed in</Badge>
             </div>
@@ -475,14 +700,14 @@ export default function AccountPage({
               <Card className="overflow-hidden">
                 <CardHeader>
                   <CardTitle>Profile details</CardTitle>
-                  <CardDescription>Your name and profile icon are saved with your Loom account.</CardDescription>
+                  <CardDescription>Your name and profile icon are saved with your CrewBot account.</CardDescription>
                 </CardHeader>
                 <CardContent>
                   {!syncAvailable && (
                     <Alert className="mb-5">
                       <ShieldCheck />
                       <AlertDescription>
-                        This sign-in came from an earlier Loom version. Sign out and sign in again to enable profile syncing.
+                        This sign-in came from an earlier CrewBot version. Sign out and sign in again to enable profile syncing.
                       </AlertDescription>
                     </Alert>
                   )}
@@ -511,14 +736,14 @@ export default function AccountPage({
                       <div className="min-w-0 space-y-4">
                         <div className="space-y-2">
                           <Label htmlFor="profile-name">Display name</Label>
-                          <InputGroup className="h-7">
-                            <InputGroupAddon className="h-7"><UserRound /></InputGroupAddon>
+                          <InputGroup className="!h-[40px] !min-h-[40px] max-w-[560px] rounded-full">
+                            <InputGroupAddon className="!h-[40px] w-[52px] shrink-0 !ml-0 !mr-0 !p-0 justify-center"><UserRound /></InputGroupAddon>
                             <InputGroupInput
                               id="profile-name"
-                              className="h-7 text-sm"
+                              className="!h-[40px] min-w-0 !pl-1 pr-4 text-sm"
                               value={displayName}
                               onChange={(event) => setDisplayName(event.target.value)}
-                              placeholder="What should Loom call you?"
+                              placeholder="What should CrewBot call you?"
                               autoComplete="name"
                               maxLength={80}
                               disabled={!syncAvailable || busy}
@@ -537,8 +762,8 @@ export default function AccountPage({
 
                     <fieldset disabled={!syncAvailable || busy} className="space-y-3 disabled:opacity-60">
                       <legend className="text-sm font-medium">Choose an avatar</legend>
-                      <div className="grid grid-cols-4 gap-2">
-                        {USER_AVATAR_STYLES.map((option, index) => {
+                      <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                        {USER_AVATAR_STYLES.map((option) => {
                           const selected = !customImage && avatarStyle === option.id;
                           return (
                             <button
@@ -549,16 +774,15 @@ export default function AccountPage({
                                 setCustomImage(null);
                                 setNotice("");
                               }}
-                              aria-label={"Choose profile shape " + (index + 1)}
+                              aria-label={`Choose the ${option.name.toLowerCase()} profile shape`}
                               aria-pressed={selected}
                               className={`relative flex flex-col items-center gap-1.5 rounded-lg border p-2 transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selected ? "border-primary bg-accent/70 shadow-sm" : "border-border/70"}`}
                             >
                               <AgentAvatar
-                                name={"Profile shape " + (index + 1)}
+                                name={option.name + " profile"}
                                 color={avatarColor}
                                 avatarStyle={option.id}
                                 size={48}
-                                animated={false}
                                 className="drop-shadow-sm"
                               />
                               {selected && <span className="absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full border border-background bg-primary text-primary-foreground"><Check className="size-2.5" /></span>}
@@ -569,15 +793,15 @@ export default function AccountPage({
                     </fieldset>
 
                     <fieldset disabled={!syncAvailable || busy} className="space-y-2 disabled:opacity-60">
-                      <legend className="text-sm font-medium">Pick a color</legend>
+                      <legend className="text-sm font-medium">Choose a face color</legend>
                       <div className="flex flex-wrap gap-2">
-                        {YARN_COLORS.map((option) => {
+                        {FACE_COLORS.map((option) => {
                           const selected = avatarColor === option.value && !customImage;
                           return (
                             <button
                               key={option.value}
                               type="button"
-                              aria-label={`Choose ${option.name}`}
+                              aria-label={`Choose ${option.name} face color`}
                               aria-pressed={selected}
                               title={option.name}
                               onClick={() => {
@@ -593,7 +817,7 @@ export default function AccountPage({
                           );
                         })}
                       </div>
-                      <p className="text-xs text-muted-foreground">{customImage ? "Your uploaded image" : `${getYarnColorName(avatarColor)} color`}</p>
+                      <p className="text-xs text-muted-foreground">{customImage ? "Your uploaded image" : getFaceColorName(avatarColor)}</p>
                     </fieldset>
 
                     <div className="flex flex-wrap items-center gap-2">
@@ -634,7 +858,7 @@ export default function AccountPage({
                   <Card>
                     <CardHeader>
                       <CardTitle>Sign-in methods</CardTitle>
-                      <CardDescription>Connect Google to use it with this Loom account.</CardDescription>
+                      <CardDescription>Connect Google to use it with this CrewBot account.</CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-3">
                       <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 px-3 py-2.5">
@@ -644,10 +868,44 @@ export default function AccountPage({
                         </Badge>
                       </div>
                       {!account.linked_providers?.includes("google") && (
-                        <Button variant="outline" onClick={() => void connectGoogle()} disabled={busy} className="w-full">
-                          {googleLinking ? <Loader2 className="animate-spin" /> : <Link2 />}
-                          Connect Google
-                        </Button>
+                        account.email_verified === false ? (
+                          <div className="space-y-3 rounded-lg border border-border bg-muted/40 p-3">
+                            <p className="text-sm text-muted-foreground">
+                              Verify this email before connecting Google. This protects the existing account from being claimed by someone else.
+                            </p>
+                            {verificationSent && (
+                              <InputGroup className="h-10 rounded-lg">
+                                <InputGroupInput
+                                  aria-label="Email verification code"
+                                  autoComplete="one-time-code"
+                                  inputMode="numeric"
+                                  maxLength={6}
+                                  placeholder="6-digit code"
+                                  value={verificationCode}
+                                  onChange={(event) => setVerificationCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                                  disabled={busy}
+                                />
+                              </InputGroup>
+                            )}
+                            <div className="flex flex-wrap gap-2">
+                              <Button variant="outline" onClick={() => void sendVerificationCode()} disabled={busy} className="flex-1">
+                                {busy && verificationSent ? <Loader2 className="animate-spin" /> : <Mail />}
+                                {verificationSent ? "Resend code" : "Send verification code"}
+                              </Button>
+                              {verificationSent && (
+                                <Button onClick={() => void verifyAccountEmail()} disabled={busy || verificationCode.length !== 6} className="flex-1">
+                                  {busy ? <Loader2 className="animate-spin" /> : <Check />}
+                                  Verify email
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          <Button variant="outline" onClick={() => void connectGoogle()} disabled={busy} className="w-full">
+                            {googleLinking ? <Loader2 className="animate-spin" /> : <Link2 />}
+                            Connect Google
+                          </Button>
+                        )
                       )}
                       {googleLinking && isTauri() && (
                         <Button variant="ghost" onClick={cancelGoogleLink} className="w-full">
@@ -661,11 +919,11 @@ export default function AccountPage({
                 <Card>
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2"><Cloud className="size-4 text-muted-foreground" />Account cloud sync</CardTitle>
-                    <CardDescription>Account details and connected server links sync through Loom.</CardDescription>
+                    <CardDescription>Account details and connected server links sync through CrewBot.</CardDescription>
                     <CardAction>
                       <Badge variant="outline" className="gap-1.5 whitespace-nowrap">
                         <span className={`size-1.5 rounded-full ${syncAvailable ? "bg-emerald-500" : "bg-muted-foreground"}`} />
-                        {syncAvailable ? "Connected to Loom" : "Re-sign in to connect"}
+                        {syncAvailable ? "Connected to CrewBot" : "Re-sign in to connect"}
                       </Badge>
                     </CardAction>
                   </CardHeader>
@@ -708,46 +966,21 @@ export default function AccountPage({
         <div className="pointer-events-none absolute -right-20 -top-20 size-64 rounded-full border border-white/15" />
         <div className="pointer-events-none absolute -bottom-24 -left-16 size-72 rounded-full border border-white/10" />
         <div className="relative flex shrink-0 items-center gap-2.5 text-sm font-semibold tracking-wide">
-          <img
-            src="/loom-icon.png"
-            alt="Loom logo"
-            className="size-8 rounded-lg border border-white/30 bg-white/95 object-cover shadow-sm"
+          <AgentAvatar
+            name="CrewBot"
+            size={32}
+            animated
+            className="rounded-lg border border-white/30 bg-slate-800 shadow-sm"
           />
-          <span>Loom</span>
+          <span>CrewBot</span>
         </div>
 
-        <div className="relative flex min-h-[142px] flex-1 items-center justify-center py-3 sm:min-h-[170px] lg:min-h-0">
-          <div ref={authArtRef} className="loom-auth-art relative size-[196px] sm:size-[224px] lg:size-[280px]" aria-hidden="true">
-            <div className="loom-auth-orbit loom-auth-orbit--wide" />
-            <div className="loom-auth-orbit loom-auth-orbit--diagonal-one" />
-            <div className="loom-auth-orbit loom-auth-orbit--diagonal-two" />
-            <div className="loom-auth-orbit loom-auth-orbit--thread-one" />
-            <div className="loom-auth-orbit loom-auth-orbit--thread-two" />
-            <div className="loom-auth-nucleus left-1/2 top-1/2 flex size-[76px] items-center justify-center rounded-2xl border border-white/35 bg-white/20 p-2 shadow-[0_18px_48px_rgba(39,11,40,0.3)] backdrop-blur-md sm:size-[88px] sm:p-3">
-              <img src="/loom-icon.png" alt="" className="size-full rounded-xl border border-white/45 object-cover shadow-[0_0_28px_rgba(255,255,255,0.32)]" />
-            </div>
-            {USER_AVATAR_STYLES.map((style, index) => (
-              <span
-                key={style.id}
-                ref={(element) => {
-                  authFaceRefs.current[index] = element;
-                }}
-                className="loom-auth-yarn"
-              >
-                <AgentAvatar
-                  name={"Loom profile face " + (index + 1)}
-                  avatarStyle={style.id}
-                  color={YARN_COLORS[index * 3].value}
-                  size={52}
-                  className="rounded-full border-2 border-white/70 bg-background shadow-xl"
-                />
-              </span>
-            ))}
-          </div>
+        <div className="relative flex min-h-[142px] flex-1 flex-col items-center justify-center gap-1 py-3 sm:min-h-[170px] lg:min-h-0">
+          <AuthFlowAnimation />
         </div>
 
         <div className="relative shrink-0 space-y-1.5">
-          <h2 className="text-2xl font-semibold leading-tight tracking-tight">Your space, tied together.</h2>
+          <h2 className="text-2xl font-semibold leading-tight tracking-tight">A clear space for your work.</h2>
           <p className="max-w-[420px] text-sm leading-relaxed text-primary-foreground/80">
             Chats, provider keys, settings, and Agent setup stay local.
           </p>
@@ -765,13 +998,13 @@ export default function AccountPage({
             </p>
           </div>
 
-          <div className="mb-4 grid grid-cols-2 gap-1 rounded-lg bg-muted/60 p-1" role="group" aria-label="Account type">
+          <div className="crewbot-workspace-tabs crewbot-auth-mode-tabs" role="group" aria-label="Account type">
             {(["login", "signup"] as Mode[]).map((nextMode) => (
-              <Button
+              <button
                 key={nextMode}
                 type="button"
                 aria-pressed={mode === nextMode}
-                variant={mode === nextMode ? "secondary" : "ghost"}
+                className={`crewbot-workspace-tab crewbot-auth-mode-tab ${mode === nextMode ? "is-selected" : ""}`}
                 onClick={() => {
                   setMode(nextMode);
                   setError("");
@@ -779,11 +1012,52 @@ export default function AccountPage({
                 }}
               >
                 {nextMode === "login" ? "Sign in" : "Sign up"}
-              </Button>
+              </button>
             ))}
           </div>
 
-          {GOOGLE_AUTH_UI_ENABLED && (
+          {pendingEmailVerification ? (
+            <div className="space-y-4 rounded-xl border border-border bg-muted/40 p-4">
+              <div className="space-y-1">
+                <h3 className="text-base font-semibold">Verify your email to continue</h3>
+                <p className="text-sm text-muted-foreground">
+                  Enter the six-digit code sent to <span className="font-medium text-foreground">{pendingEmailVerification.email}</span>.
+                </p>
+              </div>
+              {verificationSent && (
+                <InputGroup className="crewbot-auth-field">
+                  <InputGroupAddon className="crewbot-auth-field__icon"><Mail /></InputGroupAddon>
+                  <InputGroupInput
+                    aria-label="Email verification code"
+                    autoComplete="one-time-code"
+                    inputMode="numeric"
+                    maxLength={6}
+                    placeholder="6-digit code"
+                    value={verificationCode}
+                    onChange={(event) => setVerificationCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                    disabled={busy}
+                  />
+                </InputGroup>
+              )}
+              {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+              {notice && <Alert><AlertDescription>{notice}</AlertDescription></Alert>}
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="outline" onClick={() => void sendVerificationCode(pendingEmailVerification.email)} disabled={busy} className="flex-1">
+                  {busy ? <Loader2 className="animate-spin" /> : <Mail />}
+                  {verificationSent ? "Resend code" : "Send verification code"}
+                </Button>
+                {verificationSent && (
+                  <Button type="button" onClick={() => void verifyAccountEmail()} disabled={busy || verificationCode.length !== 6} className="flex-1">
+                    {busy ? <Loader2 className="animate-spin" /> : <Check />}
+                    Verify and continue
+                  </Button>
+                )}
+              </div>
+              <Button type="button" variant="ghost" onClick={() => void useDifferentAccount()} disabled={busy} className="w-full">
+                Use a different account
+              </Button>
+            </div>
+          ) : GOOGLE_AUTH_UI_ENABLED && (
             <>
               <Button type="button" variant="outline" className="w-full" onClick={() => void signInWithGoogle()} disabled={busy}>
                 {busy ? <Loader2 className="animate-spin" /> : <GoogleMark />}
@@ -803,15 +1077,16 @@ export default function AccountPage({
             </>
           )}
 
-          <form onSubmit={(event) => void submit(event)} className="space-y-3">
-            <div className={mode === "signup" ? "grid gap-3 sm:grid-cols-2" : "space-y-3"}>
+          {!pendingEmailVerification && <form onSubmit={(event) => void submit(event)} className="crewbot-auth-form space-y-4">
+            <div className={mode === "signup" ? "grid gap-4 sm:grid-cols-2" : "space-y-4"}>
               {mode === "signup" && (
                 <div className="space-y-1.5">
                   <Label htmlFor="account-name">Name</Label>
-                  <InputGroup>
-                    <InputGroupAddon><UserRound /></InputGroupAddon>
+                  <InputGroup className="crewbot-auth-field">
+                    <InputGroupAddon className="crewbot-auth-field__icon"><UserRound /></InputGroupAddon>
                     <InputGroupInput
                       id="account-name"
+                      className="crewbot-auth-field__input"
                       value={displayName}
                       onChange={(event) => setDisplayName(event.target.value)}
                       placeholder="Your name"
@@ -824,10 +1099,11 @@ export default function AccountPage({
               )}
               <div className="space-y-1.5">
                 <Label htmlFor="account-email">Email</Label>
-                <InputGroup>
-                  <InputGroupAddon><Mail /></InputGroupAddon>
+                <InputGroup className="crewbot-auth-field">
+                  <InputGroupAddon className="crewbot-auth-field__icon"><Mail /></InputGroupAddon>
                   <InputGroupInput
                     id="account-email"
+                    className="crewbot-auth-field__input"
                     type="email"
                     value={email}
                     onChange={(event) => setEmail(event.target.value)}
@@ -839,10 +1115,11 @@ export default function AccountPage({
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="account-password">Password</Label>
-                <InputGroup>
-                  <InputGroupAddon><Lock /></InputGroupAddon>
+                <InputGroup className="crewbot-auth-field">
+                  <InputGroupAddon className="crewbot-auth-field__icon"><Lock /></InputGroupAddon>
                   <InputGroupInput
                     id="account-password"
+                    className="crewbot-auth-field__input"
                     type={passwordVisible ? "text" : "password"}
                     value={password}
                     onChange={(event) => setPassword(event.target.value)}
@@ -850,7 +1127,7 @@ export default function AccountPage({
                     autoComplete={mode === "signup" ? "new-password" : "current-password"}
                     disabled={busy}
                   />
-                  <InputGroupAddon align="inline-end">
+                  <InputGroupAddon align="inline-end" className="crewbot-auth-field__icon">
                     <InputGroupButton
                       aria-label={passwordVisible ? "Hide password" : "Show password"}
                       aria-pressed={passwordVisible}
@@ -866,10 +1143,11 @@ export default function AccountPage({
               {mode === "signup" && (
                 <div className="space-y-1.5">
                   <Label htmlFor="account-confirm">Repeat password</Label>
-                  <InputGroup>
-                    <InputGroupAddon><Check /></InputGroupAddon>
+                  <InputGroup className="crewbot-auth-field">
+                    <InputGroupAddon className="crewbot-auth-field__icon"><Check /></InputGroupAddon>
                     <InputGroupInput
                       id="account-confirm"
+                      className="crewbot-auth-field__input"
                       type="password"
                       value={confirm}
                       onChange={(event) => setConfirm(event.target.value)}
@@ -885,11 +1163,11 @@ export default function AccountPage({
             {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
             {notice && <Alert><AlertDescription>{notice}</AlertDescription></Alert>}
 
-            <Button type="submit" disabled={busy} className="w-full">
+            <Button type="submit" disabled={busy} className="crewbot-auth-submit w-full">
               {busy && <Loader2 className="animate-spin" />}
               {mode === "login" ? "Sign in with email" : "Create account"}
             </Button>
-          </form>
+          </form>}
         </div>
       </section>
     </div>

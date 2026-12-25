@@ -1,5 +1,9 @@
 use crate::{routes::ApiError, AppState, Config};
-use axum::{extract::State, http::StatusCode, Json};
+use axum::{
+    extract::{Path, State},
+    http::StatusCode,
+    Json,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -234,7 +238,7 @@ async fn github_request(token: &str, path: &str) -> Result<Value, ApiError> {
     let result = reqwest::Client::new()
         .get(format!("https://api.github.com{path}"))
         .bearer_auth(token)
-        .header(reqwest::header::USER_AGENT, "Loom")
+        .header(reqwest::header::USER_AGENT, "CrewBot")
         .header(reqwest::header::ACCEPT, "application/vnd.github+json")
         .header("X-GitHub-Api-Version", "2022-11-28")
         .send()
@@ -300,7 +304,7 @@ pub async fn github_status(State(st): State<Arc<AppState>>) -> Json<Value> {
 }
 
 pub async fn github_oauth_start() -> Json<Value> {
-    let client_id = crate::db::env_var("LOOM_GITHUB_CLIENT_ID")
+    let client_id = crate::db::env_var("CREWBOT_GITHUB_CLIENT_ID")
         .filter(|v| !v.is_empty())
         .or_else(|| crate::load_config().github_oauth.client_id.into())
         .unwrap_or_default();
@@ -312,10 +316,10 @@ pub async fn github_oauth_exchange(
     Json(input): Json<GitHubCodeInput>,
 ) -> Result<Json<Value>, ApiError> {
     let oauth = crate::load_config().github_oauth;
-    let client_id = crate::db::env_var("LOOM_GITHUB_CLIENT_ID")
+    let client_id = crate::db::env_var("CREWBOT_GITHUB_CLIENT_ID")
         .filter(|v| !v.is_empty())
         .unwrap_or(oauth.client_id);
-    let client_secret = crate::db::env_var("LOOM_GITHUB_CLIENT_SECRET")
+    let client_secret = crate::db::env_var("CREWBOT_GITHUB_CLIENT_SECRET")
         .filter(|v| !v.is_empty())
         .unwrap_or(oauth.client_secret);
     if client_id.is_empty() || client_secret.is_empty() {
@@ -397,7 +401,7 @@ pub async fn github_oauth_exchange(
 }
 
 pub async fn github_device_start() -> Result<Json<Value>, ApiError> {
-    let client_id = crate::db::env_var("LOOM_GITHUB_CLIENT_ID")
+    let client_id = crate::db::env_var("CREWBOT_GITHUB_CLIENT_ID")
         .filter(|v| !v.is_empty())
         .or_else(|| {
             let value = crate::load_config().github_oauth.client_id;
@@ -455,7 +459,7 @@ pub async fn github_device_poll(
     Json(input): Json<DevicePollInput>,
 ) -> Result<Json<Value>, ApiError> {
     let oauth = crate::load_config().github_oauth;
-    let client_id = crate::db::env_var("LOOM_GITHUB_CLIENT_ID")
+    let client_id = crate::db::env_var("CREWBOT_GITHUB_CLIENT_ID")
         .filter(|v| !v.is_empty())
         .unwrap_or(oauth.client_id);
     let result = reqwest::Client::new()
@@ -1715,6 +1719,64 @@ fn mcp_token_status(config: &Config, service: &str, token: &str) -> Json<Value> 
     }))
 }
 
+/// Status for service-hosted MCP integrations that use CrewBot's shared OAuth
+/// account store instead of a service-specific REST adapter.
+pub async fn remote_mcp_status(
+    State(st): State<Arc<AppState>>,
+    Path(service): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    if crate::integration_oauth::endpoint(&service).is_none() {
+        return Err(response(
+            StatusCode::NOT_FOUND,
+            "Integration was not found.",
+        ));
+    }
+    let config = st.config.lock().unwrap();
+    Ok(mcp_token_status(&config, &service, ""))
+}
+
+pub async fn remote_mcp_disconnect(
+    State(st): State<Arc<AppState>>,
+    Path(service): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    if crate::integration_oauth::endpoint(&service).is_none() {
+        return Err(response(
+            StatusCode::NOT_FOUND,
+            "Integration was not found.",
+        ));
+    }
+    let (updated, previous_credentials, previous_accounts, previous_profile) = {
+        let mut config = st.config.lock().unwrap();
+        let previous_credentials = config.integration_oauth.remove(&service);
+        let previous_accounts = config.integration_oauth_accounts.remove(&service);
+        let previous_profile = config.integration_profiles.remove(&service);
+        (
+            config.clone(),
+            previous_credentials,
+            previous_accounts,
+            previous_profile,
+        )
+    };
+    if let Err(error) = save_config(&updated) {
+        let mut config = st.config.lock().unwrap();
+        if let Some(credentials) = previous_credentials {
+            config
+                .integration_oauth
+                .insert(service.clone(), credentials);
+        }
+        if let Some(accounts) = previous_accounts {
+            config
+                .integration_oauth_accounts
+                .insert(service.clone(), accounts);
+        }
+        if let Some(profile) = previous_profile {
+            config.integration_profiles.insert(service, profile);
+        }
+        return Err(error);
+    }
+    Ok(Json(json!({ "connected": false })))
+}
+
 pub async fn render_status(State(st): State<Arc<AppState>>) -> Json<Value> {
     let config = st.config.lock().unwrap();
     mcp_token_status(&config, "render", &config.render.token)
@@ -1972,7 +2034,7 @@ fn slack_action_check(payload: Value) -> Result<Value, ApiError> {
 }
 
 /// Execute an explicitly allowlisted write against the connected service's
-/// official API. This is called only from Loom's approval-gated Agent tool.
+/// official API. This is called only from CrewBot's approval-gated Agent tool.
 pub async fn integration_action(
     state: Arc<AppState>,
     input: IntegrationActionInput,

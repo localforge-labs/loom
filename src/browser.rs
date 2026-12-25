@@ -1,10 +1,10 @@
 //! The in-app browser tab.
 //!
-//! Loom hosts the browser as a child webview of its main window. The React
+//! CrewBot hosts the browser as a child webview of its main window. The React
 //! interface owns the surrounding tab, toolbar, and approval cards; this
 //! module owns the native webview and the tools a Agent may call. The child
 //! webview has no Tauri command permissions, so page content cannot reach
-//! Loom's local API even if a page tries to invoke it.
+//! CrewBot's local API even if a page tries to invoke it.
 
 use crate::gui::{is_allowed_external_url, launch_system_browser};
 use axum::{extract::State, http::StatusCode, Json};
@@ -16,21 +16,21 @@ use std::time::Duration;
 use tauri::{Emitter, LogicalPosition, LogicalSize, Manager, WebviewBuilder, WebviewUrl};
 
 pub const BROWSER_SKILL_ID: &str = "browser-control";
-pub const BROWSER_STATE_EVENT: &str = "loom-browser-state";
-pub const BROWSER_ACTIVATE_EVENT: &str = "loom-browser-activate";
-pub const BROWSER_WEBVIEW_LABEL: &str = "loom-browser";
+pub const BROWSER_STATE_EVENT: &str = "crewbot-browser-state";
+pub const BROWSER_ACTIVATE_EVENT: &str = "crewbot-browser-activate";
+pub const BROWSER_WEBVIEW_LABEL: &str = "crewbot-browser";
 pub const BROWSER_HANDOFF_TIMEOUT_SECS: u64 = 60;
 
-pub const OPEN_TOOL: &str = "loom_browser_open";
-pub const SYSTEM_OPEN_TOOL: &str = "loom_system_browser_open";
-pub const NAVIGATE_TOOL: &str = "loom_browser_navigate";
-pub const SNAPSHOT_TOOL: &str = "loom_browser_snapshot";
-pub const CLICK_TOOL: &str = "loom_browser_click";
-pub const TYPE_TOOL: &str = "loom_browser_type";
-pub const SCROLL_TOOL: &str = "loom_browser_scroll";
-pub const HISTORY_TOOL: &str = "loom_browser_history";
-pub const REQUEST_USER_TOOL: &str = "loom_browser_request_user";
-pub const CLOSE_TOOL: &str = "loom_browser_close";
+pub const OPEN_TOOL: &str = "crewbot_browser_open";
+pub const SYSTEM_OPEN_TOOL: &str = "crewbot_system_browser_open";
+pub const NAVIGATE_TOOL: &str = "crewbot_browser_navigate";
+pub const SNAPSHOT_TOOL: &str = "crewbot_browser_snapshot";
+pub const CLICK_TOOL: &str = "crewbot_browser_click";
+pub const TYPE_TOOL: &str = "crewbot_browser_type";
+pub const SCROLL_TOOL: &str = "crewbot_browser_scroll";
+pub const HISTORY_TOOL: &str = "crewbot_browser_history";
+pub const REQUEST_USER_TOOL: &str = "crewbot_browser_request_user";
+pub const CLOSE_TOOL: &str = "crewbot_browser_close";
 
 const MAIN_WINDOW_LABEL: &str = "main";
 const MAX_URL_CHARS: usize = 2_048;
@@ -111,20 +111,20 @@ impl BrowserBridge {
         activate: bool,
     ) -> Result<BrowserTabState, String> {
         let app = self.app_handle().ok_or_else(|| {
-            "The in-app browser is available only in Loom's desktop window.".to_string()
+            "The in-app browser is available only in CrewBot's desktop window.".to_string()
         })?;
         let url = normalize_browser_url(raw_url)?;
         if is_allowed_external_url(url.as_str()) {
             launch_system_browser(url.as_str())?;
             return Err(
-                "This is a Loom sign-in page, so Loom opened it in your default browser. Finish there, then return to Loom."
+                "This is a CrewBot sign-in page, so CrewBot opened it in your default browser. Finish there, then return to CrewBot."
                     .to_string(),
             );
         }
 
         let window = app
             .get_window(MAIN_WINDOW_LABEL)
-            .ok_or_else(|| "Loom's main window is not available.".to_string())?;
+            .ok_or_else(|| "CrewBot's main window is not available.".to_string())?;
         let existing = app.get_webview(BROWSER_WEBVIEW_LABEL);
         if let Some(webview) = existing {
             if webview.navigate(url.clone()).is_err() {
@@ -132,7 +132,7 @@ impl BrowserBridge {
                 // moment. Wait for it to leave the manager, then recreate it.
                 std::thread::sleep(Duration::from_millis(140));
                 if let Err(error) = webview.navigate(url.clone()) {
-                    return Err(format!("Loom could not open that page: {error}"));
+                    return Err(format!("CrewBot could not open that page: {error}"));
                 }
             }
         } else {
@@ -170,7 +170,7 @@ impl BrowserBridge {
 
         let data_dir = crate::db::data_dir().join("browser-profile");
         std::fs::create_dir_all(&data_dir)
-            .map_err(|error| format!("Loom could not create the browser profile: {error}"))?;
+            .map_err(|error| format!("CrewBot could not create the browser profile: {error}"))?;
 
         let mut attempts = 0;
         loop {
@@ -250,7 +250,7 @@ impl BrowserBridge {
                 }
                 Err(error) if attempts < 3 => {
                     attempts += 1;
-                    eprintln!("Loom: retrying browser webview creation: {error}");
+                    eprintln!("CrewBot: retrying browser webview creation: {error}");
                     std::thread::sleep(Duration::from_millis(150));
                     if let Some(webview) = app.get_webview(BROWSER_WEBVIEW_LABEL) {
                         let _ = webview.hide();
@@ -258,7 +258,7 @@ impl BrowserBridge {
                     }
                 }
                 Err(error) => {
-                    return Err(format!("Loom could not create the browser tab: {error}"));
+                    return Err(format!("CrewBot could not create the browser tab: {error}"));
                 }
             }
         }
@@ -322,14 +322,14 @@ impl BrowserBridge {
         let url = normalize_browser_url(raw_url)?;
         if is_allowed_external_url(url.as_str()) {
             launch_system_browser(url.as_str())?;
-            return Err("Loom opened this sign-in page in your default browser.".to_string());
+            return Err("CrewBot opened this sign-in page in your default browser.".to_string());
         }
         let webview = app
             .get_webview(BROWSER_WEBVIEW_LABEL)
             .ok_or_else(|| "Open the browser tab first.".to_string())?;
         webview
             .navigate(url.clone())
-            .map_err(|error| format!("Loom could not open that page: {error}"))?;
+            .map_err(|error| format!("CrewBot could not open that page: {error}"))?;
         self.update_state(|state| {
             state.url = url.to_string();
             state.loading = true;
@@ -394,7 +394,7 @@ impl BrowserBridge {
     pub fn preview(&self) -> Result<BrowserPreview, String> {
         let value = self.eval_json(PREVIEW_SCRIPT.to_string())?;
         serde_json::from_value(value)
-            .map_err(|_| "Loom could not read a preview of this page.".to_string())
+            .map_err(|_| "CrewBot could not read a preview of this page.".to_string())
     }
 }
 
@@ -533,7 +533,7 @@ fn is_browser_web_url(url: &tauri::Url) -> bool {
         && url
             .host_str()
             .is_some_and(|host| is_loopback_host(host) || is_public_host(host))
-        && !is_loom_local_url(url)
+        && !is_crewbot_local_url(url)
 }
 
 fn is_loopback_url(url: &tauri::Url) -> bool {
@@ -578,7 +578,7 @@ fn is_public_host(host: &str) -> bool {
         || host.ends_with(".local")
         || host.ends_with(".internal")
         || host.ends_with(".lan")
-        || host == "loom-browser.invalid"
+        || host == "crewbot-browser.invalid"
     {
         return false;
     }
@@ -588,7 +588,7 @@ fn is_public_host(host: &str) -> bool {
     true
 }
 
-fn loom_server_port() -> u16 {
+fn crewbot_server_port() -> u16 {
     if let Ok(url) = reqwest::Url::parse(&crate::server::desktop_app_origin()) {
         if url.host_str().is_some_and(is_loopback_host) {
             if let Some(port) = url.port_or_known_default() {
@@ -599,9 +599,9 @@ fn loom_server_port() -> u16 {
     8787
 }
 
-fn is_loom_local_url(url: &tauri::Url) -> bool {
+fn is_crewbot_local_url(url: &tauri::Url) -> bool {
     url.host_str().is_some_and(is_loopback_host)
-        && url.port_or_known_default() == Some(loom_server_port())
+        && url.port_or_known_default() == Some(crewbot_server_port())
 }
 
 fn is_public_ip(ip: IpAddr) -> bool {
@@ -664,15 +664,15 @@ pub fn normalize_browser_url(raw: &str) -> Result<tauri::Url, String> {
     if !url.username().is_empty() || url.password().is_some() {
         return Err("Web addresses cannot contain a username or password.".to_string());
     }
-    if is_loom_local_url(&url) {
-        return Err("Loom's own local server cannot be opened in the browser tab.".to_string());
+    if is_crewbot_local_url(&url) {
+        return Err("CrewBot's own local server cannot be opened in the browser tab.".to_string());
     }
     if !url
         .host_str()
         .is_some_and(|host| is_loopback_host(host) || is_public_host(host))
     {
         return Err(
-            "For safety, Loom opens public pages and local previews on this computer, but not private network addresses."
+            "For safety, CrewBot opens public pages and local previews on this computer, but not private network addresses."
                 .to_string(),
         );
     }
@@ -708,15 +708,15 @@ pub fn runs_without_balanced_approval(name: &str) -> bool {
 
 pub fn tool_description(name: &str) -> Option<&'static str> {
     match name {
-        OPEN_TOOL => Some("Open a public web page or a loopback local preview (localhost, 127.0.0.1, or ::1) in Loom's visible browser tab. Private LAN addresses and Loom's own port are blocked. The user can watch and take over. Use this before interacting with a site or a local dev server."),
-        SYSTEM_OPEN_TOOL => Some("Open a public web page in the computer's default system browser. Use this only when the user asks for the external, default, or system browser, or names a system browser app. This opens a new system-browser page; it is not Loom Browser. If opening fails, report the failure instead of silently switching to Loom Browser."),
-        NAVIGATE_TOOL => Some("Navigate the current Loom browser tab to a public web address or a loopback local preview. Private LAN addresses and Loom's own port are blocked."),
+        OPEN_TOOL => Some("Open a public web page or a loopback local preview (localhost, 127.0.0.1, or ::1) in CrewBot's visible browser tab. Private LAN addresses and CrewBot's own port are blocked. The user can watch and take over. Use this before interacting with a site or a local dev server."),
+        SYSTEM_OPEN_TOOL => Some("Open a public web page in the computer's default system browser. Use this only when the user asks for the external, default, or system browser, or names a system browser app. This opens a new system-browser page; it is not CrewBot Browser. If opening fails, report the failure instead of silently switching to CrewBot Browser."),
+        NAVIGATE_TOOL => Some("Navigate the current CrewBot browser tab to a public web address or a loopback local preview. Private LAN addresses and CrewBot's own port are blocked."),
         SNAPSHOT_TOOL => Some("Read the current browser tab's URL, title, visible text, and interactive elements. Elements get stable ref numbers for click and type. This is read-only and does not change the page."),
         CLICK_TOOL => Some("Click an interactive element in the browser tab by its ref number from the latest snapshot."),
         TYPE_TOOL => Some("Type text into a browser field by its ref number from the latest snapshot. Do not type passwords, one-time codes, or payment details; ask the user to take over instead."),
         SCROLL_TOOL => Some("Scroll the browser tab up or down, or to the top or bottom, to reveal more of the page."),
         HISTORY_TOOL => Some("Go back, go forward, or reload the current browser tab."),
-        REQUEST_USER_TOOL => Some("Pause and ask the user to take over the browser tab, for example to sign in, enter a one-time code, solve a CAPTCHA, or approve a sensitive step. Loom shows the page preview and Done, Completed, Skip, and Deny actions in chat."),
+        REQUEST_USER_TOOL => Some("Pause and ask the user to take over the browser tab, for example to sign in, enter a one-time code, solve a CAPTCHA, or approve a sensitive step. CrewBot shows the page preview and Done, Completed, Skip, and Deny actions in chat."),
         CLOSE_TOOL => Some("Close the browser tab when the browsing task is finished."),
         _ => None,
     }
@@ -946,7 +946,7 @@ pub async fn execute(
             Ok(json!({ "closed": true }))
         }
         REQUEST_USER_TOOL => {
-            Err("The browser handoff must be requested by Loom's chat runtime.".to_string())
+            Err("The browser handoff must be requested by CrewBot's chat runtime.".to_string())
         }
         _ => Err("Unknown in-app browser tool.".to_string()),
     }
@@ -985,7 +985,7 @@ fn click_script(reference: u64) -> Result<String, String> {
     Ok(format!(
         r#"(function(){{
             const ref = {ref_json};
-            const el = document.querySelector('[data-loom-ref="' + ref + '"]');
+            const el = document.querySelector('[data-crewbot-ref="' + ref + '"]');
             if (!el) return JSON.stringify({{ error: "That element is no longer on the page. Read a new snapshot." }});
             el.scrollIntoView({{ block: "center", inline: "center" }});
             el.click();
@@ -1001,7 +1001,7 @@ fn type_script(reference: u64, text: &str, submit: bool) -> Result<String, Strin
     Ok(format!(
         r#"(function(){{
             const ref = {ref_json};
-            const el = document.querySelector('[data-loom-ref="' + ref + '"]');
+            const el = document.querySelector('[data-crewbot-ref="' + ref + '"]');
             if (!el) return JSON.stringify({{ error: "That field is no longer on the page. Read a new snapshot." }});
             const identity = [el.type, el.name, el.id, el.autocomplete, el.placeholder, el.getAttribute("aria-label")].join(" ").toLowerCase();
             if (el.type === "password" || /one-time-code|current-password|new-password|cc-number|cc-exp|cc-csc|password|passcode|\botp\b|\btotp\b|credit.?card|card.?number|security.?code/.test(identity)) {{
@@ -1052,12 +1052,12 @@ const SNAPSHOT_SCRIPT: &str = r#"(function(){
         const style = getComputedStyle(el);
         return rect.width > 0 && rect.height > 0 && style.visibility !== "hidden" && style.display !== "none";
     };
-    document.querySelectorAll("[data-loom-ref]").forEach((el) => el.removeAttribute("data-loom-ref"));
+    document.querySelectorAll("[data-crewbot-ref]").forEach((el) => el.removeAttribute("data-crewbot-ref"));
     const nodes = Array.from(document.querySelectorAll('a[href],button,input,textarea,select,[role="button"],[role="link"],[contenteditable="true"]'))
         .filter(visible)
         .slice(0, 150);
     const elements = nodes.map((el, index) => {
-        el.setAttribute("data-loom-ref", String(index));
+        el.setAttribute("data-crewbot-ref", String(index));
         let text = clean(el.innerText || el.getAttribute("aria-label") || el.getAttribute("placeholder") || el.value || el.getAttribute("title") || el.name);
         if (el.tagName === "A" && !text) text = clean(el.href);
         return {
@@ -1099,7 +1099,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn browser_urls_allow_loopback_previews_but_not_lan_or_loom_itself() {
+    fn browser_urls_allow_loopback_previews_but_not_lan_or_crewbot_itself() {
         assert_eq!(
             normalize_browser_url("example.com/docs").unwrap().as_str(),
             "https://example.com/docs"
@@ -1130,7 +1130,7 @@ mod tests {
             "http://router.local",
             "http://printer.internal",
             "http://nas.lan",
-            "loom-browser.invalid",
+            "crewbot-browser.invalid",
             "",
         ] {
             assert!(normalize_browser_url(raw).is_err(), "{raw}");
@@ -1161,7 +1161,7 @@ mod tests {
 
     #[test]
     fn snapshot_script_collects_refs_and_page_text() {
-        assert!(SNAPSHOT_SCRIPT.contains("data-loom-ref"));
+        assert!(SNAPSHOT_SCRIPT.contains("data-crewbot-ref"));
         assert!(SNAPSHOT_SCRIPT.contains("innerText"));
         assert!(PREVIEW_SCRIPT.contains("description"));
     }

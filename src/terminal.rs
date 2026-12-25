@@ -1,4 +1,4 @@
-//! Full interactive terminal sessions for the Loom desktop workspace.
+//! Full interactive terminal sessions for the CrewBot desktop workspace.
 //!
 //! The existing process manager remains a separate feature and keeps its
 //! bounded logs. This module provides a real pseudo-terminal for interactive
@@ -41,14 +41,14 @@ pub async fn websocket(
     if !same_desktop_origin(&headers) {
         return (
             StatusCode::FORBIDDEN,
-            "The terminal only accepts Loom desktop connections.",
+            "The terminal only accepts CrewBot desktop connections.",
         )
             .into_response();
     }
     if crate::server::is_headless() || state.gui_runtime.lock().unwrap().is_none() {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
-            "The interactive terminal is available only in Loom's desktop window.",
+            "The interactive terminal is available only in CrewBot's desktop window.",
         )
             .into_response();
     }
@@ -98,7 +98,7 @@ async fn run_session(mut socket: WebSocket, requested_cwd: Option<String>) {
         Err(error) => {
             let _ = socket
                 .send(Message::Text(
-                    format!("Loom could not start a terminal: {error}\r\n").into(),
+                    format!("CrewBot could not start a terminal: {error}\r\n").into(),
                 ))
                 .await;
             return;
@@ -120,7 +120,7 @@ async fn run_session(mut socket: WebSocket, requested_cwd: Option<String>) {
         Err(error) => {
             let _ = socket
                 .send(Message::Text(
-                    format!("Loom could not start the shell: {error}\r\n").into(),
+                    format!("CrewBot could not start the shell: {error}\r\n").into(),
                 ))
                 .await;
             return;
@@ -134,7 +134,7 @@ async fn run_session(mut socket: WebSocket, requested_cwd: Option<String>) {
             let _ = child.kill();
             let _ = socket
                 .send(Message::Text(
-                    format!("Loom could not read terminal output: {error}\r\n").into(),
+                    format!("CrewBot could not read terminal output: {error}\r\n").into(),
                 ))
                 .await;
             return;
@@ -146,7 +146,7 @@ async fn run_session(mut socket: WebSocket, requested_cwd: Option<String>) {
             let _ = child.kill();
             let _ = socket
                 .send(Message::Text(
-                    format!("Loom could not write to the terminal: {error}\r\n").into(),
+                    format!("CrewBot could not write to the terminal: {error}\r\n").into(),
                 ))
                 .await;
             return;
@@ -155,7 +155,7 @@ async fn run_session(mut socket: WebSocket, requested_cwd: Option<String>) {
 
     let (output_tx, mut output_rx) = tokio::sync::mpsc::channel::<Vec<u8>>(32);
     let reader_thread = thread::Builder::new()
-        .name("loom-terminal-reader".to_string())
+        .name("crewbot-terminal-reader".to_string())
         .spawn(move || {
             let mut buffer = [0_u8; 4096];
             loop {
@@ -173,7 +173,7 @@ async fn run_session(mut socket: WebSocket, requested_cwd: Option<String>) {
         let _ = child.kill();
         let _ = socket
             .send(Message::Text(
-                "Loom could not start the terminal output reader.\r\n".into(),
+                "CrewBot could not start the terminal output reader.\r\n".into(),
             ))
             .await;
         return;

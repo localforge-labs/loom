@@ -7,11 +7,12 @@ import { AudioLines, LoaderCircle, MessageSquareText, Mic, MonitorUp, Send, X } 
 import type { SttWorkerHost, TranscriptEventListener } from "@moonshine-ai/moonshine-wasm";
 import { api, type McpApprovalRequest, streamMegathread, type StreamEvent } from "../api";
 import AgentAvatar from "./AgentAvatar";
+import { DEFAULT_AGENT_AVATAR_STYLE, DEFAULT_AGENT_FACE_COLOR } from "./agentAvatars";
 import { useScreenSession } from "../hooks/useScreenSession";
 
-const MEGATHREAD_AGENT_ID = "loom-megathread";
+const MEGATHREAD_AGENT_ID = "crewbot-megathread";
 const STOP_VOICE_PHRASE = /\bstop[\s,]+mega[\s,]*thread\b/i;
-const VOICE_CONSENT_STORAGE_KEY = "loom.megathread.microphone-consent.v1";
+const VOICE_CONSENT_STORAGE_KEY = "crewbot.megathread.microphone-consent.v1";
 
 function hasSavedVoiceConsent() {
   try {
@@ -44,7 +45,7 @@ type VoiceEngine = {
 };
 
 const VOICE_CAPTURE_WORKLET = `
-class LoomVoiceCapture extends AudioWorkletProcessor {
+class CrewBotVoiceCapture extends AudioWorkletProcessor {
   constructor() {
     super();
     this.ratio = sampleRate / 16000;
@@ -97,7 +98,7 @@ class LoomVoiceCapture extends AudioWorkletProcessor {
     return true;
   }
 }
-registerProcessor("loom-voice-capture", LoomVoiceCapture);
+registerProcessor("crewbot-voice-capture", CrewBotVoiceCapture);
 `;
 
 function makeFallbackResampler(inputRate: number) {
@@ -155,7 +156,10 @@ function messageFromEvent(event: StreamEvent): string {
 export default function MegathreadPetWindow() {
   const [conversationId, setConversationId] = useState<string | null>(null);
   const conversationIdRef = useRef<string | null>(null);
-  const [appearance, setAppearance] = useState({ color: "#8869d8", avatar_style: "megathread" });
+  const [appearance, setAppearance] = useState<{ color: string; avatar_style: string }>({
+    color: DEFAULT_AGENT_FACE_COLOR,
+    avatar_style: DEFAULT_AGENT_AVATAR_STYLE,
+  });
   const [visibleReply, setVisibleReply] = useState("");
   const [composerOpen, setComposerOpen] = useState(false);
   const [draft, setDraft] = useState("");
@@ -220,7 +224,7 @@ export default function MegathreadPetWindow() {
       conversationIdRef.current = history.conversation_id;
       setConversationId(history.conversation_id);
     }).catch((reason: unknown) => {
-      if (!disposed) setError(reason instanceof Error ? reason.message : "Could not load Loom Assistant.");
+      if (!disposed) setError(reason instanceof Error ? reason.message : "Could not load CrewBot Assistant.");
     });
     return () => {
       disposed = true;
@@ -266,13 +270,13 @@ export default function MegathreadPetWindow() {
         setDesktopControlRequested(agent.megathread_desktop_control_enabled !== false);
       }
     }).catch(() => {});
-    void listen<{ color: string; avatar_style: string }>("loom-megathread-appearance", (event) => {
+    void listen<{ color: string; avatar_style: string }>("crewbot-megathread-appearance", (event) => {
       setAppearance(event.payload);
     }).then((stop) => {
       if (disposed) stop();
       else unlisten = stop;
     }).catch(() => {});
-    void listen<{ enabled: boolean }>("loom-megathread-desktop-control", (event) => {
+    void listen<{ enabled: boolean }>("crewbot-megathread-desktop-control", (event) => {
       setDesktopControlRequested(event.payload.enabled);
     }).then((stop) => {
       if (disposed) stop();
@@ -345,7 +349,7 @@ export default function MegathreadPetWindow() {
     // portal shutdown can take several seconds on some desktops.
     void getCurrentWindow().hide().catch(() => {});
     void invoke("set_megathread_pet_visible", { visible: false }).catch((reason: unknown) => {
-      setError(reason instanceof Error ? reason.message : "Could not close Loom Assistant.");
+      setError(reason instanceof Error ? reason.message : "Could not close CrewBot Assistant.");
     });
     void screenSession.stop();
   };
@@ -431,13 +435,13 @@ export default function MegathreadPetWindow() {
     let startupStage = "checking local speech support";
     try {
       if (!window.crossOriginIsolated) {
-        throw new Error("This webview has not enabled the isolation required for local speech recognition. The Loom Assistant page needs its COOP/COEP headers, and Linux WebKitGTK needs SharedArrayBuffer enabled. Fully quit and reopen Loom after updating.");
+        throw new Error("This webview has not enabled the isolation required for local speech recognition. The CrewBot Assistant page needs its COOP/COEP headers, and Linux WebKitGTK needs SharedArrayBuffer enabled. Fully quit and reopen CrewBot after updating.");
       }
       const { ModelArch, SttWorkerHost, sttWorkerSupported } = await import("@moonshine-ai/moonshine-wasm");
       if (!sttWorkerSupported()) throw new Error("This webview does not support local voice processing.");
 
       const host = new SttWorkerHost();
-      const streamId = `loom-megathread-${generation}`;
+      const streamId = `crewbot-megathread-${generation}`;
       engine = { host, streamId, streamCreated: false, streamStarted: false };
       voiceEngineRef.current = engine;
       host.onProgress = (_id, loaded, total) => {
@@ -523,7 +527,7 @@ export default function MegathreadPetWindow() {
           URL.revokeObjectURL(workletUrl);
         }
         if (!isCurrent()) return;
-        const captureNode = new AudioWorkletNode(audioContext, "loom-voice-capture", {
+        const captureNode = new AudioWorkletNode(audioContext, "crewbot-voice-capture", {
           numberOfInputs: 1,
           numberOfOutputs: 1,
           outputChannelCount: [1],
@@ -578,7 +582,7 @@ export default function MegathreadPetWindow() {
         : typeof reason === "string" ? reason : "Could not start local voice recognition.";
       const message = `Local voice recognition could not start while ${startupStage}: ${cause}`;
       setError(message.includes("NotAllowedError") || message.toLowerCase().includes("permission")
-        ? "Loom’s microphone request was blocked. This Linux install asks inside Loom, not through a per-app GNOME setting. Check the system microphone privacy switch and input device, then try again."
+        ? "CrewBot’s microphone request was blocked. This Linux install asks inside CrewBot, not through a per-app GNOME setting. Check the system microphone privacy switch and input device, then try again."
         : message);
     }
   };
@@ -607,7 +611,7 @@ export default function MegathreadPetWindow() {
         setApproval((current) => current?.approval_id === currentApproval.approval_id
           ? { ...current, first_approval_received: true }
           : current);
-        setApprovalHint("First approval recorded. Confirm the same action to let Loom Assistant proceed.");
+        setApprovalHint("First approval recorded. Confirm the same action to let CrewBot Assistant proceed.");
       } else {
         setApproval((current) => current?.approval_id === currentApproval.approval_id ? null : current);
         setApprovalHint(approved ? "Approved." : "Declined.");
@@ -655,12 +659,12 @@ export default function MegathreadPetWindow() {
           setNotice(messageFromEvent(streamEvent) || "A connected tool is unavailable.");
           break;
         case "browser_handoff_required":
-          setNotice("Loom Assistant needs you to finish a browser step in Loom.");
+          setNotice("CrewBot Assistant needs you to finish a browser step in CrewBot.");
           break;
         case "error":
           hadError = true;
           setApproval(null);
-          setError(messageFromEvent(streamEvent) || "Loom Assistant could not finish that request.");
+          setError(messageFromEvent(streamEvent) || "CrewBot Assistant could not finish that request.");
           break;
         case "done": {
           completed = true;
@@ -684,10 +688,10 @@ export default function MegathreadPetWindow() {
     try {
       await streamMegathread({ conversation_id: conversationIdRef.current, content: trimmedContent, screen_session_id: screenSessionId }, onEvent, controller.signal);
       if (!completed && !controller.signal.aborted && !hadError) {
-        setError("Loom Assistant’s reply stopped before it finished.");
+        setError("CrewBot Assistant’s reply stopped before it finished.");
       }
     } catch (reason: unknown) {
-      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Loom Assistant could not finish that request.");
+      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "CrewBot Assistant could not finish that request.");
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
       busyRef.current = false;
@@ -728,7 +732,7 @@ export default function MegathreadPetWindow() {
             <div className="megathread-pet-consent-icon"><AudioLines aria-hidden="true" /></div>
             <div className="megathread-pet-consent-copy">
               <h2 id="megathread-voice-consent-title">Use your microphone?</h2>
-              <p id="megathread-voice-consent-copy">Speech is transcribed on this device. Audio stays here; only recognized text is used in chat. Loom remembers your choice on this device.</p>
+              <p id="megathread-voice-consent-copy">Speech is transcribed on this device. Audio stays here; only recognized text is used in chat. CrewBot remembers your choice on this device.</p>
             </div>
             <div className="megathread-pet-consent-actions">
               <button type="button" className="megathread-pet-consent-cancel" onClick={() => setVoiceConsentOpen(false)}>Decline</button>
@@ -738,10 +742,10 @@ export default function MegathreadPetWindow() {
         </div>
       )}
 
-      <section className={`megathread-island${busy || screenSession.busy ? " megathread-island--busy" : ""}${voiceMode ? " megathread-island--listening" : ""}`} aria-label="Loom Assistant controls">
+      <section className={`megathread-island${busy || screenSession.busy ? " megathread-island--busy" : ""}${voiceMode ? " megathread-island--listening" : ""}`} aria-label="CrewBot Assistant controls">
         <div className="megathread-island-leading">
-          <button type="button" className="megathread-island-avatar" onPointerDown={startPetDrag} aria-label="Drag Loom Assistant window" title="Drag to move">
-            <AgentAvatar name="Loom Assistant" color={appearance.color} avatarStyle={appearance.avatar_style} size={42} />
+          <button type="button" className="megathread-island-avatar" onPointerDown={startPetDrag} aria-label="Drag CrewBot Assistant window" title="Drag to move">
+            <AgentAvatar name="CrewBot Assistant" color={appearance.color} avatarStyle={appearance.avatar_style} size={42} animated />
           </button>
           {(busy || screenSession.busy) && (
             <span className="megathread-island-status" role="status" aria-live="polite">
@@ -756,7 +760,7 @@ export default function MegathreadPetWindow() {
                   />
                 ))}
               </span>
-              <span className="sr-only">{screenSession.busy ? "Starting screen session" : approval ? "Waiting for approval" : "Loom Assistant is working"}</span>
+              <span className="sr-only">{screenSession.busy ? "Starting screen session" : approval ? "Waiting for approval" : "CrewBot Assistant is working"}</span>
             </span>
           )}
         </div>
@@ -809,7 +813,7 @@ export default function MegathreadPetWindow() {
         >
           <MessageSquareText aria-hidden="true" />
         </button>
-        <button type="button" className="megathread-island-button" onPointerDown={(event) => event.stopPropagation()} onClick={() => hide()} aria-label="Close Loom Assistant" title="Close Loom Assistant">
+        <button type="button" className="megathread-island-button" onPointerDown={(event) => event.stopPropagation()} onClick={() => hide()} aria-label="Close CrewBot Assistant" title="Close CrewBot Assistant">
           <X aria-hidden="true" />
         </button>
         </div>
@@ -822,12 +826,12 @@ export default function MegathreadPetWindow() {
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => { if (event.key === "Escape") setComposerOpen(false); }}
-            placeholder="Message Loom Assistant…"
-            aria-label="Message Loom Assistant"
+            placeholder="Message CrewBot Assistant…"
+            aria-label="Message CrewBot Assistant"
             disabled={busy || queuedVoiceCount > 0}
             maxLength={16000}
           />
-          <button type="submit" disabled={!draft.trim() || busy || queuedVoiceCount > 0} aria-label="Send message to Loom Assistant" title="Send">
+          <button type="submit" disabled={!draft.trim() || busy || queuedVoiceCount > 0} aria-label="Send message to CrewBot Assistant" title="Send">
             <Send aria-hidden="true" />
           </button>
         </form>
@@ -836,7 +840,7 @@ export default function MegathreadPetWindow() {
       {responsePanelVisible && (
         <aside className={`megathread-response${error ? " megathread-response--error" : ""}`} role="status" aria-live="polite">
           <p>{responseText}</p>
-          <button type="button" onClick={dismissResponse} aria-label="Dismiss Loom Assistant response" title="Dismiss">
+          <button type="button" onClick={dismissResponse} aria-label="Dismiss CrewBot Assistant response" title="Dismiss">
             <X aria-hidden="true" />
           </button>
         </aside>

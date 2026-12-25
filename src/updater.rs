@@ -8,8 +8,8 @@ use std::{
     time::Duration,
 };
 
-const RELEASE_API: &str = "https://api.github.com/repos/localforge-labs/loom/releases/latest";
-const RELEASE_BASE: &str = "https://github.com/localforge-labs/loom/releases/download";
+const RELEASE_API: &str = "https://api.github.com/repos/localforge-labs/CrewBot/releases/latest";
+const RELEASE_BASE: &str = "https://github.com/localforge-labs/CrewBot/releases/download";
 const MAX_ARCHIVE_BYTES: usize = 100 * 1024 * 1024;
 
 #[derive(Clone, Debug, Serialize)]
@@ -29,7 +29,7 @@ impl Default for UpdateStatus {
         Self {
             phase: "idle".into(),
             current_version: env!("CARGO_PKG_VERSION").into(),
-            current_build_number: env!("LOOM_BUILD_NUMBER").into(),
+            current_build_number: env!("CREWBOT_BUILD_NUMBER").into(),
             latest_version: None,
             latest_build_number: None,
             release_url: None,
@@ -89,7 +89,7 @@ fn status_with(
     UpdateStatus {
         phase: phase.into(),
         current_version: env!("CARGO_PKG_VERSION").into(),
-        current_build_number: env!("LOOM_BUILD_NUMBER").into(),
+        current_build_number: env!("CREWBOT_BUILD_NUMBER").into(),
         latest_version: release.map(|value| value.version.clone()),
         latest_build_number: release.map(|value| value.build_number.clone()),
         release_url: release.map(|value| value.release_url.clone()),
@@ -108,7 +108,7 @@ pub fn start_background_check_on(handle: &tokio::runtime::Handle) {
     }
     *current = status_with(
         "checking",
-        "Checking for the latest Loom release…",
+        "Checking for the latest CrewBot release…",
         None,
         false,
     );
@@ -142,14 +142,14 @@ pub async fn restart_now(
     let Some(runtime) = runtime else {
         return (
             axum::http::StatusCode::SERVICE_UNAVAILABLE,
-            Json(serde_json::json!({"error": "Loom's desktop window is not ready to restart."})),
+            Json(serde_json::json!({"error": "CrewBot's desktop window is not ready to restart."})),
         )
             .into_response();
     };
 
     let mut restarting = current;
     restarting.phase = "restarting".into();
-    restarting.message = "Restarting Loom with the downloaded update…".into();
+    restarting.message = "Restarting CrewBot with the downloaded update…".into();
     set_status(restarting.clone());
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(900)).await;
@@ -164,7 +164,7 @@ async fn run_check() {
             let Some(release) = release else {
                 set_status(status_with(
                     "up_to_date",
-                    "Loom is up to date.",
+                    "CrewBot is up to date.",
                     None,
                     false,
                 ));
@@ -173,7 +173,7 @@ async fn run_check() {
 
             set_status(status_with(
                 "downloading",
-                format!("Downloading Loom {} in the background…", release.version),
+                format!("Downloading CrewBot {} in the background…", release.version),
                 Some(&release),
                 false,
             ));
@@ -182,12 +182,12 @@ async fn run_check() {
                 Ok(installed) => {
                     let message = if installed {
                         format!(
-                            "Loom {} is installed and ready. Restart Loom now or close and reopen it to finish the update.",
+                            "CrewBot {} is installed and ready. Restart CrewBot now or close and reopen it to finish the update.",
                             release.version
                         )
                     } else {
                         format!(
-                            "Loom {} is downloaded, but this installation location cannot be replaced automatically. Install the release from GitHub.",
+                            "CrewBot {} is downloaded, but this installation location cannot be replaced automatically. Install the release from GitHub.",
                             release.version
                         )
                     };
@@ -212,7 +212,7 @@ async fn latest_release_asset() -> Result<Option<LinuxReleaseAsset>, String> {
         );
     }
     let client = reqwest::Client::builder()
-        .user_agent(format!("Loom/{}", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("CrewBot/{}", env!("CARGO_PKG_VERSION")))
         .timeout(Duration::from_secs(45))
         .build()
         .map_err(|error| format!("Could not prepare the update check: {error}"))?;
@@ -228,7 +228,7 @@ async fn latest_release_asset() -> Result<Option<LinuxReleaseAsset>, String> {
         .map_err(|error| format!("The latest release information could not be read: {error}"))?;
 
     if release.draft || release.prerelease {
-        return Err("GitHub did not return a stable Loom release.".into());
+        return Err("GitHub did not return a stable CrewBot release.".into());
     }
     let version = release
         .tag_name
@@ -237,10 +237,10 @@ async fn latest_release_asset() -> Result<Option<LinuxReleaseAsset>, String> {
     let latest_version = parse_version(version)
         .ok_or_else(|| "The latest release has an invalid version tag.".to_string())?;
     let current_version = parse_version(env!("CARGO_PKG_VERSION"))
-        .ok_or_else(|| "Loom's current version could not be compared.".to_string())?;
-    let current_build = env!("LOOM_BUILD_NUMBER")
+        .ok_or_else(|| "CrewBot's current version could not be compared.".to_string())?;
+    let current_build = env!("CREWBOT_BUILD_NUMBER")
         .parse::<u64>()
-        .map_err(|_| "Loom's current build number could not be compared.".to_string())?;
+        .map_err(|_| "CrewBot's current build number could not be compared.".to_string())?;
     let arch = match std::env::consts::ARCH {
         "x86_64" => "x86_64",
         "aarch64" => "aarch64",
@@ -251,7 +251,7 @@ async fn latest_release_asset() -> Result<Option<LinuxReleaseAsset>, String> {
         }
     };
 
-    let expected_prefix = format!("loom-v{version}-build");
+    let expected_prefix = format!("crewbot-v{version}-build");
     let expected_suffix = format!("-{arch}-linux.tar.gz");
     let asset = release
         .assets
@@ -290,14 +290,14 @@ async fn latest_release_asset() -> Result<Option<LinuxReleaseAsset>, String> {
             "GitHub did not provide a valid SHA-256 digest for the update archive.".to_string()
         })?
         .to_ascii_lowercase();
-    let expected_name = format!("loom-v{version}-build{latest_build}-{arch}-linux.tar.gz");
+    let expected_name = format!("crewbot-v{version}-build{latest_build}-{arch}-linux.tar.gz");
     if asset.name != expected_name {
         return Err("The latest release archive name did not match its version metadata.".into());
     }
     let expected_url = format!("{RELEASE_BASE}/{}/{expected_name}", release.tag_name);
     if asset.browser_download_url != expected_url {
         return Err(
-            "The latest release archive URL did not match the official Loom release location."
+            "The latest release archive URL did not match the official CrewBot release location."
                 .into(),
         );
     }
@@ -310,7 +310,7 @@ async fn latest_release_asset() -> Result<Option<LinuxReleaseAsset>, String> {
         digest,
         size: asset.size,
         release_url: format!(
-            "https://github.com/localforge-labs/loom/releases/tag/{}",
+            "https://github.com/localforge-labs/CrewBot/releases/tag/{}",
             release.tag_name
         ),
     }))
@@ -318,7 +318,7 @@ async fn latest_release_asset() -> Result<Option<LinuxReleaseAsset>, String> {
 
 async fn download_and_install(release: &LinuxReleaseAsset) -> Result<bool, String> {
     let client = reqwest::Client::builder()
-        .user_agent(format!("Loom/{}", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("CrewBot/{}", env!("CARGO_PKG_VERSION")))
         .timeout(Duration::from_secs(300))
         .build()
         .map_err(|error| format!("Could not prepare the update download: {error}"))?;
@@ -327,7 +327,7 @@ async fn download_and_install(release: &LinuxReleaseAsset) -> Result<bool, Strin
         .send()
         .await
         .and_then(reqwest::Response::error_for_status)
-        .map_err(|error| format!("Could not download the Loom update: {error}"))?;
+        .map_err(|error| format!("Could not download the CrewBot update: {error}"))?;
     if response
         .content_length()
         .is_some_and(|size| size != release.size)
@@ -358,13 +358,13 @@ async fn download_and_install(release: &LinuxReleaseAsset) -> Result<bool, Strin
     let update_dir = crate::db::data_dir().join("updates");
     tokio::fs::create_dir_all(&update_dir)
         .await
-        .map_err(|error| format!("Could not create Loom's update folder: {error}"))?;
+        .map_err(|error| format!("Could not create CrewBot's update folder: {error}"))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         tokio::fs::set_permissions(&update_dir, std::fs::Permissions::from_mode(0o700))
             .await
-            .map_err(|error| format!("Could not secure Loom's update folder: {error}"))?;
+            .map_err(|error| format!("Could not secure CrewBot's update folder: {error}"))?;
     }
 
     let archive_path = update_dir.join(format!("{}.download", release.name));
@@ -385,7 +385,7 @@ async fn download_and_install(release: &LinuxReleaseAsset) -> Result<bool, Strin
 
     let bundle_name = release.name.trim_end_matches(".tar.gz");
     let info_member = format!("{bundle_name}/release-info");
-    let binary_member = format!("{bundle_name}/loom");
+    let binary_member = format!("{bundle_name}/crewbot");
     let extraction = tokio::task::spawn_blocking(move || {
         let info = tar_member(&archive_path, &info_member)?;
         let binary = tar_member(&archive_path, &binary_member)?;
@@ -403,18 +403,18 @@ async fn download_and_install(release: &LinuxReleaseAsset) -> Result<bool, Strin
     }
     if binary.is_empty() || binary.len() > MAX_ARCHIVE_BYTES {
         let _ = std::fs::remove_file(&archive_path);
-        return Err("The Loom update executable has an invalid size.".into());
+        return Err("The CrewBot update executable has an invalid size.".into());
     }
 
     let binary_path = crate::db::data_dir().join("updates").join(format!(
-        "loom-v{}-build{}-{}",
+        "crewbot-v{}-build{}-{}",
         release.version,
         release.build_number,
         uuid::Uuid::new_v4()
     ));
     tokio::fs::write(&binary_path, &binary)
         .await
-        .map_err(|error| format!("Could not stage the Loom update executable: {error}"))?;
+        .map_err(|error| format!("Could not stage the CrewBot update executable: {error}"))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -423,8 +423,10 @@ async fn download_and_install(release: &LinuxReleaseAsset) -> Result<bool, Strin
             .map_err(|error| format!("Could not mark the update executable: {error}"))?;
     }
 
-    let expected_binary_version =
-        format!("Loom {} (build {})", release.version, release.build_number);
+    let expected_binary_version = format!(
+        "CrewBot {} (build {})",
+        release.version, release.build_number
+    );
     let verify_path = binary_path.clone();
     let version_output = tokio::task::spawn_blocking(move || {
         Command::new(verify_path)
@@ -440,7 +442,7 @@ async fn download_and_install(release: &LinuxReleaseAsset) -> Result<bool, Strin
     if !version_output.status.success() || reported_version != expected_binary_version {
         let _ = std::fs::remove_file(&binary_path);
         let _ = std::fs::remove_file(&archive_path);
-        return Err("The downloaded executable did not match the expected Loom version.".into());
+        return Err("The downloaded executable did not match the expected CrewBot version.".into());
     }
 
     set_status(status_with(
@@ -458,7 +460,7 @@ async fn download_and_install(release: &LinuxReleaseAsset) -> Result<bool, Strin
             install_binary_atomically(&binary_for_blocking, &target_for_blocking, &binary_hash)
         })
         .await
-        .map_err(|error| format!("Could not install the Loom update: {error}"))??;
+        .map_err(|error| format!("Could not install the CrewBot update: {error}"))??;
         let _ = tokio::fs::remove_file(&binary_path).await;
         let _ = tokio::fs::remove_file(&archive_path).await;
         Ok(true)
@@ -494,12 +496,12 @@ fn tar_member(archive: &Path, member: &str) -> Result<Vec<u8>, String> {
         .arg("--")
         .arg(member)
         .output()
-        .map_err(|error| format!("Could not inspect Loom's update archive: {error}"))?;
+        .map_err(|error| format!("Could not inspect CrewBot's update archive: {error}"))?;
     if !output.status.success() {
-        return Err("Loom's update archive is missing an expected file or is damaged.".into());
+        return Err("CrewBot's update archive is missing an expected file or is damaged.".into());
     }
     if output.stdout.len() > MAX_ARCHIVE_BYTES {
-        return Err("An update file is larger than Loom allows.".into());
+        return Err("An update file is larger than CrewBot allows.".into());
     }
     Ok(output.stdout)
 }
@@ -508,9 +510,9 @@ fn auto_install_target() -> Option<PathBuf> {
     #[cfg(target_os = "linux")]
     {
         let home = std::env::var_os("HOME")?;
-        let expected = PathBuf::from(home).join(".local/bin/loom");
+        let expected = PathBuf::from(home).join(".local/bin/crewbot");
         let current = std::env::current_exe().ok()?;
-        if current.file_name()?.to_str()? != "loom"
+        if current.file_name()?.to_str()? != "crewbot"
             || !std::fs::symlink_metadata(&expected)
                 .ok()?
                 .file_type()
@@ -545,21 +547,21 @@ fn install_binary_atomically(
     }
     let parent = target
         .parent()
-        .ok_or_else(|| "Loom's install folder could not be found.".to_string())?;
-    let temporary = parent.join(format!(".loom-update-{}", uuid::Uuid::new_v4()));
+        .ok_or_else(|| "CrewBot's install folder could not be found.".to_string())?;
+    let temporary = parent.join(format!(".crewbot-update-{}", uuid::Uuid::new_v4()));
     std::fs::write(&temporary, &bytes)
-        .map_err(|error| format!("Could not write the updated Loom executable: {error}"))?;
+        .map_err(|error| format!("Could not write the updated CrewBot executable: {error}"))?;
     #[cfg(unix)]
     std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o755)).map_err(
-        |error| format!("Could not set permissions on the updated Loom executable: {error}"),
+        |error| format!("Could not set permissions on the updated CrewBot executable: {error}"),
     )?;
     std::fs::File::open(&temporary)
         .and_then(|file| file.sync_all())
-        .map_err(|error| format!("Could not flush the updated Loom executable: {error}"))?;
+        .map_err(|error| format!("Could not flush the updated CrewBot executable: {error}"))?;
     if let Err(error) = std::fs::rename(&temporary, target) {
         let _ = std::fs::remove_file(&temporary);
         return Err(format!(
-            "Could not replace Loom with the downloaded update: {error}"
+            "Could not replace CrewBot with the downloaded update: {error}"
         ));
     }
     if let Ok(directory) = std::fs::File::open(parent) {

@@ -50,7 +50,7 @@ export default function ChatSettingsDrawer({
 }) {
   const selectedAgent = agents.find((agent) => agent.id === agentId);
   return (
-    <aside aria-label="Chat settings" className="loom-agent-settings-panel flex min-w-0 shrink-0 flex-col overflow-hidden bg-background">
+    <aside aria-label="Chat settings" className="crewbot-agent-settings-panel flex min-w-0 shrink-0 flex-col overflow-hidden bg-background">
       <div className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-3">
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium">Chat settings</div>
@@ -125,7 +125,7 @@ export default function ChatSettingsDrawer({
             <Input id="chat-settings-workspace" value={workspace} onChange={(event) => onWorkspaceChange(event.target.value)} placeholder="Use the default folder" className="min-w-0" />
             <Button type="button" variant="outline" onClick={onBrowseWorkspace}>Browse</Button>
           </div>
-          <p className="text-xs text-muted-foreground">The Agent can use this folder when Loom grants it local file tools.</p>
+          <p className="text-xs text-muted-foreground">The Agent can use this folder when CrewBot grants it local file tools.</p>
         </section>
       </div>
 

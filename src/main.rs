@@ -73,7 +73,7 @@ pub struct Agent {
     pub megathread_desktop_control_enabled: bool,
 }
 
-pub const MEGATHREAD_AGENT_ID: &str = "loom-megathread";
+pub const MEGATHREAD_AGENT_ID: &str = "crewbot-megathread";
 
 impl Agent {
     pub fn is_megathread(&self) -> bool {
@@ -82,7 +82,7 @@ impl Agent {
 }
 
 fn default_agent_avatar_style() -> String {
-    "ball".to_string()
+    "circle".to_string()
 }
 
 fn default_megathread_desktop_control_enabled() -> bool {
@@ -262,29 +262,38 @@ fn load_desktop_config() -> anyhow::Result<(Config, Option<Agent>)> {
 
     if let Some(agent) = megathread_agent.as_mut() {
         let mut persist_migration = false;
-        if agent.id != MEGATHREAD_AGENT_ID || agent.name != "Loom Assistant" {
+        if agent.id != MEGATHREAD_AGENT_ID || agent.name != "CrewBot Assistant" {
             persist_migration = true;
         }
         agent.id = MEGATHREAD_AGENT_ID.to_string();
-        agent.name = "Loom Assistant".to_string();
+        agent.name = "CrewBot Assistant".to_string();
         if agent
             .system_prompt
-            .starts_with("You are Megathread, Loom's dedicated desktop-assistance Agent.")
+            .starts_with("You are Megathread, CrewBot's dedicated desktop-assistance Agent.")
         {
             agent.system_prompt = agent
                 .system_prompt
-                .replacen("You are Megathread", "You are Loom Assistant", 1)
-                .replace("stop Megathread", "stop Loom Assistant");
+                .replacen("You are Megathread", "You are CrewBot Assistant", 1)
+                .replace("stop Megathread", "stop CrewBot Assistant");
             persist_migration = true;
         }
         if agent.color.trim().is_empty() {
-            agent.color = "#8869d8".to_string();
+            agent.color = "#218da8".to_string();
         }
-        if !matches!(
-            agent.avatar_style.as_str(),
-            "ball" | "skein" | "cake" | "cone" | "megathread"
-        ) {
-            agent.avatar_style = "megathread".to_string();
+        let canonical_avatar_style = match agent.avatar_style.as_str() {
+            "circle" | "rounded-square" | "square" | "triangle" | "diamond" | "star"
+            | "hexagon" | "octagon" | "capsule" => agent.avatar_style.as_str(),
+            "skein" => "star",
+            "cake" => "hexagon",
+            "cone" => "triangle",
+            "curious" => "diamond",
+            "focused" => "octagon",
+            "friendly" => "capsule",
+            "calm" | "ball" | "megathread" | _ => "circle",
+        };
+        if agent.avatar_style != canonical_avatar_style {
+            agent.avatar_style = canonical_avatar_style.to_string();
+            persist_migration = true;
         }
         if !megathread_path.exists() || persist_migration {
             save_megathread_agent(agent)?;
@@ -347,8 +356,8 @@ pub struct PendingBrowserHandoff {
 impl AppState {
     pub fn providers(&self) -> Vec<Provider> {
         let cfg = self.config.lock().unwrap();
-        let env_key = db::env_var("LOOM_API_KEY").filter(|k| !k.trim().is_empty());
-        let env_base = db::env_var("LOOM_BASE_URL")
+        let env_key = db::env_var("CREWBOT_API_KEY").filter(|k| !k.trim().is_empty());
+        let env_base = db::env_var("CREWBOT_BASE_URL")
             .map(|u| u.trim().trim_end_matches('/').to_string())
             .filter(|u| !u.is_empty());
         cfg.providers
@@ -412,7 +421,7 @@ async fn static_handler(uri: Uri) -> Response {
     let is_megathread_pet_window = uri.query().is_some_and(|query| {
         query.split('&').any(|pair| {
             let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
-            key == "loom-window" && value == "megathread-pet"
+            key == "crewbot-window" && value == "megathread-pet"
         })
     });
     let path = uri.path().trim_start_matches('/');
@@ -477,9 +486,9 @@ fn main() -> anyhow::Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     if args.len() == 1 && matches!(args[0].as_str(), "--version" | "-V" | "version") {
         println!(
-            "Loom {} (build {})",
+            "CrewBot {} (build {})",
             env!("CARGO_PKG_VERSION"),
-            env!("LOOM_BUILD_NUMBER")
+            env!("CREWBOT_BUILD_NUMBER")
         );
         return Ok(());
     }
@@ -488,11 +497,11 @@ fn main() -> anyhow::Result<()> {
         .enable_all()
         .build()?;
 
-    // MCP clients can launch Loom as a stdio server. Keep all protocol
+    // MCP clients can launch CrewBot as a stdio server. Keep all protocol
     // output on stdout; normal app diagnostics are written only by the GUI mode.
     if args.first().is_some_and(|arg| arg == "mcp") {
         if args.len() > 2 || args.get(1).is_some_and(|transport| transport != "stdio") {
-            anyhow::bail!("Usage: loom mcp [stdio]");
+            anyhow::bail!("Usage: crewbot mcp [stdio]");
         }
         runtime.block_on(mcp::run_stdio())?;
         return Ok(());
@@ -504,11 +513,11 @@ fn main() -> anyhow::Result<()> {
     {
         if args.iter().any(|arg| arg == "--help" || arg == "-h") {
             println!(
-                "Usage: loom serve [--host IP] [--port PORT] [--public-url URL]\n\n\
-                 Starts Loom without opening a desktop window. Set LOOM_SERVER_TOKEN to a random value\n\
+                "Usage: crewbot serve [--host IP] [--port PORT] [--public-url URL]\n\n\
+                 Starts CrewBot without opening a desktop window. Set CREWBOT_SERVER_TOKEN to a random value\n\
                  of at least 32 characters. Use HTTPS through a trusted reverse proxy for internet access.\n\n\
-                 Environment: LOOM_SERVER_HOST, LOOM_SERVER_PORT, LOOM_SERVER_TOKEN,\n\
-                 LOOM_SERVER_TOKEN_FILE, LOOM_SERVER_NAME, LOOM_PUBLIC_URL"
+                 Environment: CREWBOT_SERVER_HOST, CREWBOT_SERVER_PORT, CREWBOT_SERVER_TOKEN,\n\
+                 CREWBOT_SERVER_TOKEN_FILE, CREWBOT_SERVER_NAME, CREWBOT_PUBLIC_URL"
             );
             return Ok(());
         }
@@ -534,18 +543,18 @@ fn main() -> anyhow::Result<()> {
             gui::run(port, state)
         }
         DesktopService::Focused { port } => {
-            println!("Focused the existing Loom window at http://127.0.0.1:{port}.");
+            println!("Focused the existing CrewBot window at http://127.0.0.1:{port}.");
             Ok(())
         }
         DesktopService::Existing { port } => {
-            eprintln!("Loom is already serving at http://127.0.0.1:{port}; opening a window on that service.");
-            // A previous Loom build may still own the service after its main
+            eprintln!("CrewBot is already serving at http://127.0.0.1:{port}; opening a window on that service.");
+            // A previous CrewBot build may still own the service after its main
             // window was closed. Give this launch a fresh native window while
             // reusing the existing backend and its persisted data.
             create_ephemeral_app_state().and_then(|state| gui::run(port, state))
         }
     };
-    // Background dev servers and watchers are owned by Loom. Stop them before
+    // Background dev servers and watchers are owned by CrewBot. Stop them before
     // the process exits so they do not outlive the window.
     if local_access::has_running_processes() {
         let _ = runtime.block_on(local_access::stop_all_processes());
@@ -558,11 +567,11 @@ async fn run_headless_server(options: server::ServeOptions) -> anyhow::Result<()
     let address = std::net::SocketAddr::new(options.host, options.port);
     let listener = tokio::net::TcpListener::bind(address).await?;
     let port = listener.local_addr()?.port();
-    std::env::set_var("LOOM_HEADLESS", "1");
-    std::env::set_var("LOOM_SERVER_PORT", port.to_string());
-    std::env::set_var("LOOM_SERVER_NAME", &options.name);
+    std::env::set_var("CREWBOT_HEADLESS", "1");
+    std::env::set_var("CREWBOT_SERVER_PORT", port.to_string());
+    std::env::set_var("CREWBOT_SERVER_NAME", &options.name);
     if let Some(url) = options.public_url.as_ref() {
-        std::env::set_var("LOOM_PUBLIC_URL", url.origin().ascii_serialization());
+        std::env::set_var("CREWBOT_PUBLIC_URL", url.origin().ascii_serialization());
     }
 
     let state = create_app_state()?;
@@ -574,16 +583,16 @@ async fn run_headless_server(options: server::ServeOptions) -> anyhow::Result<()
     );
     if let Some(url) = options.public_url.as_ref() {
         println!(
-            "Loom headless server listening at {}",
+            "CrewBot headless server listening at {}",
             url.origin().ascii_serialization()
         );
     } else {
-        println!("Loom headless server listening on {}", address);
+        println!("CrewBot headless server listening on {}", address);
     }
     println!("health: http://127.0.0.1:{port}/healthz");
     println!("data: {}", db::data_dir().display());
     if options.public_url.is_none() {
-        eprintln!("Set LOOM_PUBLIC_URL to the URL users will open, especially when using a reverse proxy.");
+        eprintln!("Set CREWBOT_PUBLIC_URL to the URL users will open, especially when using a reverse proxy.");
     }
 
     axum::serve(listener, app).await?;
@@ -604,9 +613,11 @@ pub(crate) fn create_app_state() -> anyhow::Result<Arc<AppState>> {
         db: Mutex::new(conn),
         megathread_db: Mutex::new(megathread_db),
         megathread_agent: Mutex::new(megathread_agent),
-        client: reqwest::Client::builder().user_agent("loom/0.1").build()?,
+        client: reqwest::Client::builder()
+            .user_agent("crewbot/0.1")
+            .build()?,
         auth_client: reqwest::Client::builder()
-            .user_agent("loom/0.1")
+            .user_agent("crewbot/0.1")
             .cookie_provider(auth_cookie_store.clone())
             .build()?,
         auth_cookie_store,
@@ -631,8 +642,12 @@ pub(crate) fn create_ephemeral_app_state() -> anyhow::Result<Arc<AppState>> {
         db: Mutex::new(rusqlite::Connection::open_in_memory()?),
         megathread_db: Mutex::new(rusqlite::Connection::open_in_memory()?),
         megathread_agent: Mutex::new(None),
-        client: reqwest::Client::builder().user_agent("loom/0.1").build()?,
-        auth_client: reqwest::Client::builder().user_agent("loom/0.1").build()?,
+        client: reqwest::Client::builder()
+            .user_agent("crewbot/0.1")
+            .build()?,
+        auth_client: reqwest::Client::builder()
+            .user_agent("crewbot/0.1")
+            .build()?,
         auth_cookie_store: empty_cookie_store,
         config: Mutex::new(load_config()),
         pending_mcp_approvals: Mutex::new(HashMap::new()),
@@ -651,7 +666,7 @@ enum DesktopService {
 }
 
 async fn prepare_service(runtime: &tokio::runtime::Runtime) -> anyhow::Result<DesktopService> {
-    let preferred = db::env_var("LOOM_PORT")
+    let preferred = db::env_var("CREWBOT_PORT")
         .and_then(|p| p.parse::<u16>().ok())
         .unwrap_or(8787);
 
@@ -665,14 +680,14 @@ async fn prepare_service(runtime: &tokio::runtime::Runtime) -> anyhow::Result<De
         .await
     {
         let body = response.text().await.unwrap_or_default();
-        if body.trim() == "loom" {
+        if body.trim() == "crewbot" {
             let is_desktop_service = probe_client
                 .get(format!("http://127.0.0.1:{preferred}/api/app-info"))
                 .send()
                 .await
                 .is_ok_and(|response| response.status().is_success());
             if !is_desktop_service {
-                anyhow::bail!("A Loom server is already using port {preferred}; stop that server before opening the desktop app.");
+                anyhow::bail!("A CrewBot server is already using port {preferred}; stop that server before opening the desktop app.");
             }
 
             if let Ok(response) = probe_client
@@ -693,7 +708,7 @@ async fn prepare_service(runtime: &tokio::runtime::Runtime) -> anyhow::Result<De
     let listener = match tokio::net::TcpListener::bind(("127.0.0.1", preferred)).await {
         Ok(listener) => listener,
         Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => {
-            anyhow::bail!("Loom port {preferred} is already in use by another process; close that process and relaunch Loom.");
+            anyhow::bail!("CrewBot port {preferred} is already in use by another process; close that process and relaunch CrewBot.");
         }
         Err(error) => return Err(error.into()),
     };
@@ -708,12 +723,12 @@ async fn prepare_service(runtime: &tokio::runtime::Runtime) -> anyhow::Result<De
 
     // Expose this loopback-only address to local browsers and the app window.
     let url = format!("http://127.0.0.1:{preferred}");
-    println!("loom listening on {url}");
+    println!("crewbot listening on {url}");
     println!("data: {}", db::data_dir().display());
 
     runtime.spawn(async move {
         if let Err(error) = axum::serve(listener, app).await {
-            eprintln!("Loom server error: {error}");
+            eprintln!("CrewBot server error: {error}");
         }
     });
     Ok(DesktopService::Started {
@@ -727,7 +742,7 @@ async fn focus_desktop_window(State(state): State<Arc<AppState>>) -> Response {
     let Some(runtime) = runtime else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
-            "Loom's desktop window is not ready.",
+            "CrewBot's desktop window is not ready.",
         )
             .into_response();
     };
@@ -746,7 +761,7 @@ fn build_app(
 ) -> Router {
     let mcp_state = state.clone();
     let mcp_service = rmcp::transport::StreamableHttpService::new(
-        move || Ok(mcp::LoomMcpServer::new(mcp_state.clone(), false)),
+        move || Ok(mcp::CrewBotMcpServer::new(mcp_state.clone(), false)),
         std::sync::Arc::new(
             rmcp::transport::streamable_http_server::session::local::LocalSessionManager::default(),
         ),
@@ -756,7 +771,7 @@ fn build_app(
     Router::new()
         .route_service("/mcp", mcp_service)
         .route("/healthz", get(|| async { "ok" }))
-        .route("/api/ping", get(|| async { "loom" }))
+        .route("/api/ping", get(|| async { "crewbot" }))
         .route("/api/app/focus", post(focus_desktop_window))
         .route("/api/app-info", get(routes::app_info))
         .route(
@@ -1024,6 +1039,10 @@ fn build_app(
         .route(
             "/api/integrations/vercel",
             get(integrations::vercel_status).delete(integrations::vercel_disconnect),
+        )
+        .route(
+            "/api/integrations/{service}",
+            get(integrations::remote_mcp_status).delete(integrations::remote_mcp_disconnect),
         )
         .route("/api/integrations/oauth", post(integration_oauth::start))
         .route(

@@ -1,6 +1,6 @@
 # Maintaining documentation
 
-Loom keeps its user and developer reference in `docs/`. Documentation is part of a feature change: update it in the same change as the code so a fresh reader can understand the current behavior without relying on chat history.
+CrewBot keeps its user and developer reference in `docs/`. Documentation is part of a feature change: update it in the same change as the code so a fresh reader can understand the current behavior without relying on chat history.
 
 ## What to update
 
@@ -18,8 +18,8 @@ Loom keeps its user and developer reference in `docs/`. Documentation is part of
 
 - Describe what the current code does. Mark planned or unavailable behavior as such.
 - Prefer short steps, exact commands, real paths, and examples that work with a local install.
-- Use Loom as the product's public name throughout the docs. Keep the repository link, interface terms, and environment-variable names consistent with the code.
+- Use CrewBot as the product's public name throughout the docs. Keep the repository link, interface terms, and environment-variable names consistent with the code.
 - Use synthetic example providers, prompts, agent names, and conversations in screenshots. Never include real keys, account data, private chat content, or tokens.
 - Keep the root README as the overview; put setup and feature details on the indexed pages in this directory.
 
-Before sharing a change, check that the documentation links resolve and that the examples use the current `loom` command and `LOOM_*` environment variables. The previous environment-variable names are mentioned only where compatibility matters.
+Before sharing a change, check that the documentation links resolve and that the examples use the current `crewbot` command and `CREWBOT_*` environment variables. The previous environment-variable names are mentioned only where compatibility matters.

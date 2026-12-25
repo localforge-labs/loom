@@ -85,12 +85,12 @@ pub async fn start(
     verifier_bytes[16..].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
     let code_verifier = URL_SAFE_NO_PAD.encode(verifier_bytes);
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(code_verifier.as_bytes()));
-    let port = crate::db::env_var("LOOM_PORT")
+    let port = crate::db::env_var("CREWBOT_PORT")
         .and_then(|port| port.parse::<u16>().ok())
         .unwrap_or(8787);
     let callback = format!("http://127.0.0.1:{port}/api/providers/callback");
     let auth_url = format!(
-        "https://openrouter.ai/auth?callback_url={}&code_challenge={challenge}&code_challenge_method=S256&state={state}&key_label=Loom",
+        "https://openrouter.ai/auth?callback_url={}&code_challenge={challenge}&code_challenge_method=S256&state={state}&key_label=CrewBot",
         percent_encode(&callback)
     );
 
@@ -129,7 +129,7 @@ pub async fn callback(
     let Some(state) = query.state.as_deref() else {
         return callback_page(
             "Sign-in could not be completed",
-            "Return to Loom and try browser sign-in again.",
+            "Return to CrewBot and try browser sign-in again.",
         );
     };
 
@@ -138,7 +138,7 @@ pub async fn callback(
         let Some(attempt) = pending.get_mut(state) else {
             return callback_page(
                 "Sign-in expired",
-                "Return to Loom and use the API-key option, or start browser sign-in again.",
+                "Return to CrewBot and use the API-key option, or start browser sign-in again.",
             );
         };
         if attempt.created_at.elapsed() >= LOGIN_TIMEOUT {
@@ -146,13 +146,13 @@ pub async fn callback(
             attempt.code_verifier.clear();
             return callback_page(
                 "Sign-in expired",
-                "Return to Loom and use the API-key option, or start browser sign-in again.",
+                "Return to CrewBot and use the API-key option, or start browser sign-in again.",
             );
         }
         if !matches!(attempt.state, AttemptState::Pending) {
             return callback_page(
                 "Sign-in already processed",
-                "Return to Loom to check the connection status.",
+                "Return to CrewBot to check the connection status.",
             );
         }
         if query.error.is_some() {
@@ -164,7 +164,7 @@ pub async fn callback(
             );
             return callback_page(
                 "Sign-in was not approved",
-                "Return to Loom and start again, or enter an API key to connect manually.",
+                "Return to CrewBot and start again, or enter an API key to connect manually.",
             );
         }
         let Some(code) = query.code.as_deref().filter(|code| !code.is_empty()) else {
@@ -176,7 +176,7 @@ pub async fn callback(
             );
             return callback_page(
                 "Sign-in could not be completed",
-                "OpenRouter did not return an authorization code. Return to Loom and start again, or enter an API key.",
+                "OpenRouter did not return an authorization code. Return to CrewBot and start again, or enter an API key.",
             );
         };
         attempt.state = AttemptState::Exchanging;
@@ -220,7 +220,7 @@ pub async fn callback(
             "OpenRouter's key exchange timed out. Start sign-in again or use an API key.".to_string(),
         ),
         Err(_) => Err(
-            "Loom could not reach OpenRouter to finish sign-in. Check your network and try again, or use an API key."
+            "CrewBot could not reach OpenRouter to finish sign-in. Check your network and try again, or use an API key."
                 .to_string(),
         ),
     };
@@ -236,7 +236,7 @@ pub async fn callback(
     let Some(current) = pending.get(state) else {
         return callback_page(
             "Sign-in was cancelled",
-            "Return to Loom and use the API-key option if you still want to connect.",
+            "Return to CrewBot and use the API-key option if you still want to connect.",
         );
     };
     if !matches!(current.state, AttemptState::Exchanging)
@@ -248,7 +248,7 @@ pub async fn callback(
         }
         return callback_page(
             "Sign-in expired",
-            "Return to Loom and use the API-key option, or start browser sign-in again.",
+            "Return to CrewBot and use the API-key option, or start browser sign-in again.",
         );
     }
 
@@ -270,7 +270,7 @@ pub async fn callback(
             }
             return callback_page(
                 "Provider is no longer available",
-                "Return to Loom and start browser sign-in again.",
+                "Return to CrewBot and start browser sign-in again.",
             );
         };
         provider.api_key = api_key;
@@ -297,13 +297,13 @@ pub async fn callback(
             current.state = AttemptState::Failed;
             current.code_verifier.clear();
             current.failure_message = Some(
-                "Loom could not save the new connection on this computer. Check the config folder permissions or enter an API key."
+                "CrewBot could not save the new connection on this computer. Check the config folder permissions or enter an API key."
                     .to_string(),
             );
         }
         return callback_page(
             "Could not save the connection",
-            "Loom could not save the new connection on this computer. Return to the app and enter an API key.",
+            "CrewBot could not save the new connection on this computer. Return to the app and enter an API key.",
         );
     }
 
@@ -313,7 +313,7 @@ pub async fn callback(
     }
     callback_page(
         "Account connected",
-        "You can close this browser tab and return to Loom.",
+        "You can close this browser tab and return to CrewBot.",
     )
 }
 
@@ -392,7 +392,7 @@ fn error(status: StatusCode, message: &str) -> (StatusCode, Json<Value>) {
 
 fn callback_page(title: &str, message: &str) -> Response {
     let mut response = Html(format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"referrer\" content=\"no-referrer\"><title>{title} · Loom</title></head><body style=\"font:16px system-ui,sans-serif;max-width:38rem;margin:12vh auto;padding:0 1.5rem;color:#18181b\"><h1 style=\"font-size:1.4rem\">{title}</h1><p style=\"line-height:1.6;color:#52525b\">{message}</p></body></html>"
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"referrer\" content=\"no-referrer\"><title>{title} · CrewBot</title></head><body style=\"font:16px system-ui,sans-serif;max-width:38rem;margin:12vh auto;padding:0 1.5rem;color:#18181b\"><h1 style=\"font-size:1.4rem\">{title}</h1><p style=\"line-height:1.6;color:#52525b\">{message}</p></body></html>"
     ))
     .into_response();
     response

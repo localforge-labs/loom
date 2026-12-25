@@ -1,10 +1,10 @@
 # Interactive prompts and response components
 
-This is the initial inventory of common user-facing interactions in Loom. It separates reusable presentation from the rules that decide whether an action is allowed. The centered team-assignment row is the first status interaction linked to a skill.
+This is the initial inventory of common user-facing interactions in CrewBot. It separates reusable presentation from the rules that decide whether an action is allowed. The centered team-assignment row is the first status interaction linked to a skill.
 
 ## Inventory
 
-| Interaction | User response | Typical use | Loom behavior |
+| Interaction | User response | Typical use | CrewBot behavior |
 | --- | --- | --- | --- |
 | Status or broadcast row | None | Assignment, handoff, tool progress, completion | Announce what happened; keep it in the conversation timeline. |
 | Clarifying question | Short text | Missing detail or ambiguous intent | Ask only for information needed to proceed. |
@@ -27,13 +27,13 @@ The status row, progress display, and result notice are related but not response
 
 Known host interactions can carry an identifier such as `team-assignment-broadcast` or `mcp-tool-approval`, plus the ID of the skill that explains the workflow. The assignment row links to `team-chat-routing-orchestration`; `mcp-integrations-tool-use` declares association with the approval and activity identifiers for documentation. The tool approval card does not currently have a skill link.
 
-This association is descriptive. A skill can explain when an interaction is useful, but it cannot create a UI component, call a tool by itself, grant permissions, or approve an action. Loom code must validate any interaction type and payload and enforce the user's approval separately.
+This association is descriptive. A skill can explain when an interaction is useful, but it cannot create a UI component, call a tool by itself, grant permissions, or approve an action. CrewBot code must validate any interaction type and payload and enforce the user's approval separately.
 
 ## External skill boundary
 
-Imported skills are arbitrary Markdown and metadata. Today Loom appends the instructions of skills enabled for that Agent to each of its requests; it does not execute included code. Their text and metadata must therefore remain untrusted, even if a skill claims a host interaction identifier. Loom currently does not use imported-skill metadata to create prompts or add controls; unknown identifiers have no effect. No skill metadata changes tool availability or approval mode.
+Imported skills are arbitrary Markdown and metadata. Today CrewBot appends the instructions of skills enabled for that Agent to each of its requests; it does not execute included code. Their text and metadata must therefore remain untrusted, even if a skill claims a host interaction identifier. CrewBot currently does not use imported-skill metadata to create prompts or add controls; unknown identifiers have no effect. No skill metadata changes tool availability or approval mode.
 
-If Loom later supports skills that request interactions dynamically, the request should use a small, versioned schema with an allowlisted interaction type and validated fields. Permission decisions, sensitive input, external sends, payments, and destructive actions must stay in host-owned flows. The skill can supply context for the prompt, never the authority to perform it.
+If CrewBot later supports skills that request interactions dynamically, the request should use a small, versioned schema with an allowlisted interaction type and validated fields. Permission decisions, sensitive input, external sends, payments, and destructive actions must stay in host-owned flows. The skill can supply context for the prompt, never the authority to perform it.
 
 ## Suggested implementation order
 
@@ -42,4 +42,4 @@ If Loom later supports skills that request interactions dynamically, the request
 3. Keep confirmation, tool approval, previews, and secure secret entry in separate components with separate permission checks.
 4. Add forms and pickers only when a feature needs them, using the existing host validation and picker APIs.
 
-This list is an inventory, not a promise that every interaction type exists in the current Loom UI.
+This list is an inventory, not a promise that every interaction type exists in the current CrewBot UI.

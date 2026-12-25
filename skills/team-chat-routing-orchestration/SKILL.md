@@ -1,6 +1,6 @@
 ---
 id: team-chat-routing-orchestration
-author: Loom
+author: CrewBot
 name: Team chat routing and orchestration
 description: Routes work to the right teammates, supports handoffs, and coordinates team responses.
 version: 1.0.0
@@ -12,7 +12,7 @@ ui_interactions:
 
 Use this guidance when a request involves more than one configured agent, asks for a teammate, or takes place in a team conversation.
 
-The host application is Loom. Use Loom as its public name whenever referring to the app.
+The host application is CrewBot. Use CrewBot as its public name whenever referring to the app.
 
 ## Choose who should answer
 
@@ -38,6 +38,6 @@ The host application is Loom. Use Loom as its public name whenever referring to 
 
 ## Runtime notes
 
-Loom resolves agents from the current roster. Its team router can choose one responder, request distinct assignments, consult one teammate in sequence, or ask the roster for separate answers. Clear all-team response requests and direct name-addresses can determine the requested responders; explicit @mentions are also supported. The application runs those routes and checks the returned agent ids; this file supplies model-facing guidance, while the runtime remains responsible for routing and execution.
+CrewBot resolves agents from the current roster. Its team router can choose one responder, request distinct assignments, consult one teammate in sequence, or ask the roster for separate answers. Clear all-team response requests and direct name-addresses can determine the requested responders; explicit @mentions are also supported. The application runs those routes and checks the returned agent ids; this file supplies model-facing guidance, while the runtime remains responsible for routing and execution.
 
-Loom may show a centered `team-assignment-broadcast` row when work is assigned. That row is a host-rendered status and links back to this skill for context. This skill describes routing behavior; it does not create UI, grant tool access, or approve actions.
+CrewBot may show a centered `team-assignment-broadcast` row when work is assigned. That row is a host-rendered status and links back to this skill for context. This skill describes routing behavior; it does not create UI, grant tool access, or approve actions.

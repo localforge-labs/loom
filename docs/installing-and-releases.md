@@ -2,7 +2,7 @@
 
 ## Install a local build
 
-From a source checkout, the installer rebuilds the UI and optimized Rust binary before copying Loom into place:
+From a source checkout, the installer rebuilds the UI and optimized Rust binary before copying CrewBot into place:
 
 ```bash
 ./scripts/install.sh
@@ -11,30 +11,30 @@ From a source checkout, the installer rebuilds the UI and optimized Rust binary 
 The installer can also take an explicit executable path. This skips the source build and checks the selected binary against the source or release metadata:
 
 ```bash
-./scripts/install.sh /path/to/loom
+./scripts/install.sh /path/to/crewbot
 ```
 
-By default, the executable goes to `~/.local/bin/loom`, the application launcher goes under `~/.local/share/applications`, and the icon goes under `~/.local/share/icons`. When the configured Desktop folder exists, the installer also adds a `loom.desktop` shortcut there and marks it trusted where GIO metadata is supported. Set `LOOM_PREFIX` to change the executable's prefix and `XDG_DATA_HOME` to change the launcher and icon base. Run the installer without `sudo`.
+By default, the executable goes to `~/.local/bin/crewbot`, the application launcher goes under `~/.local/share/applications`, and the icon goes under `~/.local/share/icons`. When the configured Desktop folder exists, the installer also adds a `crewbot.desktop` shortcut there and marks it trusted where GIO metadata is supported. Set `CREWBOT_PREFIX` to change the executable's prefix and `XDG_DATA_HOME` to change the launcher and icon base. Run the installer without `sudo`.
 
-After writing the executable, launcher, shortcut, and icon, the installer verifies the installed version and refreshes the icon and supported desktop-menu caches. It prints the exact paths so you can find Loom in the application menu or on the desktop.
+After writing the executable, launcher, shortcut, and icon, the installer verifies the installed version and refreshes the icon and supported desktop-menu caches. It prints the exact paths so you can find CrewBot in the application menu or on the desktop.
 
-To uninstall, use the same `LOOM_PREFIX` and `XDG_DATA_HOME` values used during installation:
+To uninstall, use the same `CREWBOT_PREFIX` and `XDG_DATA_HOME` values used during installation:
 
 ```bash
 ./scripts/uninstall.sh
 ```
 
-Uninstall removes Loom's executable, application launcher, desktop shortcut, and icon, then refreshes the available desktop caches. It leaves configuration, provider credentials, account sign-in state, and chat data untouched.
+Uninstall removes CrewBot's executable, application launcher, desktop shortcut, and icon, then refreshes the available desktop caches. It leaves configuration, provider credentials, account sign-in state, and chat data untouched.
 
 ## Create a Linux release archive
 
-After building Loom, create a versioned `.tar.gz` archive for the current machine's architecture:
+After building CrewBot, create a versioned `.tar.gz` archive for the current machine's architecture:
 
 ```bash
 ./scripts/package-linux.sh
 ```
 
-The archive is written to `dist/` by default. Pass an output directory to place it elsewhere. It contains the `loom` executable, icon, README, `release-info`, `install.sh`, and `uninstall.sh`. Before packaging, the script checks that the executable's embedded version and build number match the source metadata. The installer checks that same manifest before changing the installation, so a stale binary cannot be shipped under a newer release name. It registers the application launcher, adds a desktop shortcut when a Desktop folder is available, and force-refreshes the icon and supported application-menu caches.
+The archive is written to `dist/` by default. Pass an output directory to place it elsewhere. It contains the `crewbot` executable, icon, README, `release-info`, `install.sh`, and `uninstall.sh`. Before packaging, the script checks that the executable's embedded version and build number match the source metadata. The installer checks that same manifest before changing the installation, so a stale binary cannot be shipped under a newer release name. It registers the application launcher, adds a desktop shortcut when a Desktop folder is available, and force-refreshes the icon and supported application-menu caches.
 
 A release user extracts the archive, enters its directory, then runs:
 
@@ -44,14 +44,14 @@ A release user extracts the archive, enters its directory, then runs:
 
 ## Check for and install updates
 
-The desktop app checks the latest stable GitHub release when Loom starts. If a newer Linux archive is available for the current CPU architecture, Loom downloads it in the background and verifies its published SHA-256 digest and embedded release version before using it. On the default `~/.local/bin/loom` install, Loom atomically replaces the executable after verification. The running process keeps working; close and reopen Loom later, or choose **Restart Loom now** in Settings → Overview to start the new version immediately.
+The desktop app checks the latest stable GitHub release when CrewBot starts. If a newer Linux archive is available for the current CPU architecture, CrewBot downloads it in the background and verifies its published SHA-256 digest and embedded release version before using it. On the default `~/.local/bin/crewbot` install, CrewBot atomically replaces the executable after verification. The running process keeps working; close and reopen CrewBot later, or choose **Restart CrewBot now** in Settings → Overview to start the new version immediately.
 
-Use **Check for updates** in Settings → Overview to run the check manually. Source builds and installs made with a custom `LOOM_PREFIX` are not replaced automatically; Loom shows the release link so those installs can be updated with the release archive and installer. Update downloads are stored in Loom's data directory until verification and installation finish.
+Use **Check for updates** in Settings → Overview to run the check manually. Source builds and installs made with a custom `CREWBOT_PREFIX` are not replaced automatically; CrewBot shows the release link so those installs can be updated with the release archive and installer. Update downloads are stored in CrewBot's data directory until verification and installation finish.
 
-The packaged archive binary uses the system WebKitGTK 4.1 runtime on Linux. Users need the matching runtime package from their distribution; build prerequisites are listed in [Getting started](getting-started.md). The package script creates an archive but does not publish it by itself. To publish a release, bump Loom's version and build number, then push a tag named `v<version>`. The GitHub Actions workflow runs the UI build, Rust checks and tests, release build, and package steps before publishing the x86_64 archive and AppImage as GitHub release assets.
+The packaged archive binary uses the system WebKitGTK 4.1 runtime on Linux. Users need the matching runtime package from their distribution; build prerequisites are listed in [Getting started](getting-started.md). The package script creates an archive but does not publish it by itself. To publish a release, bump CrewBot's version and build number, then push a tag named `v<version>`. The GitHub Actions workflow runs the UI build, Rust checks and tests, release build, and package steps before publishing the x86_64 archive and AppImage as GitHub release assets.
 
 ## Linux release recommendation
 
 Keep the user-level tarball and its install/uninstall scripts as the standard Linux option. Releases also include an AppImage for users who prefer a single executable download.
 
-The AppImage workflow builds on Ubuntu 24.04 because Loom's PipeWire bindings need newer development headers than Ubuntu 22.04 supplies. Tauri notes that the host glibc version can still limit compatibility with older distributions, so the AppImage is an additional option rather than a guarantee for every Linux distribution. See the [Tauri AppImage build notes](https://v2.tauri.app/distribute/appimage/).
+The AppImage workflow builds on Ubuntu 24.04 because CrewBot's PipeWire bindings need newer development headers than Ubuntu 22.04 supplies. Tauri notes that the host glibc version can still limit compatibility with older distributions, so the AppImage is an additional option rather than a guarantee for every Linux distribution. See the [Tauri AppImage build notes](https://v2.tauri.app/distribute/appimage/).

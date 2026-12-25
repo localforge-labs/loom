@@ -1,4 +1,4 @@
-CREATE TABLE public.loom_servers (
+CREATE TABLE public.crewbot_servers (
   account_id uuid NOT NULL DEFAULT (auth.user_id())::uuid,
   instance_id uuid NOT NULL,
   name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 80),
@@ -9,12 +9,12 @@ CREATE TABLE public.loom_servers (
   PRIMARY KEY (account_id, instance_id)
 );
 
-ALTER TABLE public.loom_servers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.crewbot_servers ENABLE ROW LEVEL SECURITY;
 
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.loom_servers TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.crewbot_servers TO authenticated;
 
-CREATE POLICY loom_servers_owner_access
-  ON public.loom_servers
+CREATE POLICY crewbot_servers_owner_access
+  ON public.crewbot_servers
   FOR ALL
   TO authenticated
   USING (account_id = (auth.user_id())::uuid)

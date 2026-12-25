@@ -1,8 +1,8 @@
 {
-  "name": "loom-ui",
+  "name": "crewbot-ui",
   "private": true,
-  "version": "0.2.65",
-  "repository": "https://github.com/localforge-labs/loom",
+  "version": "0.2.66",
+  "repository": "https://github.com/localforge-labs/CrewBot",
   "type": "module",
   "scripts": {
     "dev": "vite",

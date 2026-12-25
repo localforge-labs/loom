@@ -151,11 +151,11 @@ function icon(Component: AnimatedIconComponent, extraClass = ""): LucideIcon {
     }, []);
 
     return (
-      <span ref={hoverRootRef} className="loom-icon-hover-proxy">
+      <span ref={hoverRootRef} className="crewbot-icon-hover-proxy">
         <Component
           {...props}
           ref={animationRef}
-          className={`loom-animated-icon${extraClass ? ` ${extraClass}` : ""}${className ? ` ${className}` : ""}`}
+          className={`crewbot-animated-icon${extraClass ? ` ${extraClass}` : ""}${className ? ` ${className}` : ""}`}
           size={renderedSize}
           animateOnHover={false}
         />
@@ -223,7 +223,7 @@ export const MousePointer2 = icon(AnimatedCursorClick);
 export const Palette = icon(AnimatedSlidersHorizontal);
 export const PanelLeftClose = icon(AnimatedPanelLeftClose);
 export const PanelLeftOpen = icon(AnimatedPanelLeftOpen);
-export const PanelRightClose = icon(AnimatedPanelLeftClose, "loom-animated-icon--flipped");
+export const PanelRightClose = icon(AnimatedPanelLeftClose, "crewbot-animated-icon--flipped");
 export const PanelRightOpen = icon(AnimatedPanelRightOpen);
 export const Paperclip = icon(AnimatedAttachFile);
 export const Pencil = icon(AnimatedPenTool);
@@ -238,10 +238,10 @@ export const Search = icon(AnimatedSearch);
 export const Send = icon(AnimatedSend);
 export const Server = icon(AnimatedDatabase);
 export const Save: LucideIcon = ({ size = 16, className = "", ...props }) => (
-  <span {...props} className={`loom-icon-hover-proxy ${className}`}>
+  <span {...props} className={`crewbot-icon-hover-proxy ${className}`}>
     <svg
       aria-hidden="true"
-      className="loom-animated-icon"
+      className="crewbot-animated-icon"
       width={size}
       height={size}
       viewBox="0 0 24 24"

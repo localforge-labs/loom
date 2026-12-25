@@ -8,8 +8,9 @@ use axum::{
     Json,
 };
 use rmcp::transport::auth::{
-    AuthError, AuthorizationManager, AuthorizationRequest, AuthorizationSession, CredentialStore,
-    OAuthClientConfig, StoredCredentials,
+    default_oauth_http_client, AuthError, AuthorizationManager, AuthorizationRequest,
+    AuthorizationSession, CredentialStore, OAuthClientConfig, OAuthHttpClient,
+    OAuthHttpClientError, OAuthHttpClientFuture, OAuthHttpRequest, StoredCredentials,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -20,9 +21,25 @@ use std::{
 };
 
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
+const GOOGLE_WORKSPACE_CLIENT_ID: &str =
+    "398403584556-r1fij69ommgtm8r5gj8sce9mqrvgk4ih.apps.googleusercontent.com";
+const GOOGLE_OAUTH_BROKER_TOKEN_URL: &str = "https://google-oauth-broker.acerctl.workers.dev/token";
+const GOOGLE_OAUTH_BROKER_HEALTH_URL: &str =
+    "https://google-oauth-broker.acerctl.workers.dev/healthz";
+const GOOGLE_WORKSPACE_SERVICES: &[&str] = &[
+    "gmail",
+    "google_calendar",
+    "google_drive",
+    "google_docs",
+    "google_sheets",
+    "google_slides",
+    "google_chat",
+    "google_tasks",
+    "google_people",
+];
 
 /// One additional OAuth account attached to a service. The first account is
-/// kept in `Config::integration_oauth` for compatibility with existing Loom
+/// kept in `Config::integration_oauth` for compatibility with existing CrewBot
 /// installs; these entries hold all later accounts.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IntegrationOAuthAccount {
@@ -59,14 +76,153 @@ impl std::fmt::Debug for OAuthClientRegistration {
 }
 
 fn loopback_redirect_uri() -> String {
-    let port = crate::db::env_var("LOOM_PORT")
+    let port = crate::db::env_var("CREWBOT_PORT")
         .and_then(|value| value.parse::<u16>().ok())
         .unwrap_or(8787);
     format!("http://127.0.0.1:{port}/api/integrations/oauth/callback")
 }
 
 fn requires_registered_client(service: &str) -> bool {
-    matches!(service, "asana" | "slack")
+    matches!(
+        service,
+        "asana"
+            | "slack"
+            | "gmail"
+            | "google_calendar"
+            | "google_drive"
+            | "google_docs"
+            | "google_sheets"
+            | "google_slides"
+            | "google_chat"
+            | "google_tasks"
+            | "google_people"
+            | "hubspot"
+    )
+}
+
+fn is_google_workspace_service(service: &str) -> bool {
+    GOOGLE_WORKSPACE_SERVICES.contains(&service)
+}
+
+fn google_workspace_client() -> OAuthClientRegistration {
+    OAuthClientRegistration {
+        client_id: GOOGLE_WORKSPACE_CLIENT_ID.to_string(),
+        client_secret: String::new(),
+    }
+}
+
+fn client_for_service(config: &Config, service: &str) -> Option<OAuthClientRegistration> {
+    if is_google_workspace_service(service) {
+        Some(google_workspace_client())
+    } else {
+        config.integration_oauth_clients.get(service).cloned()
+    }
+}
+
+struct GoogleWorkspaceOAuthHttpClient {
+    default_client: Arc<dyn OAuthHttpClient>,
+    broker_client: reqwest::Client,
+}
+
+impl GoogleWorkspaceOAuthHttpClient {
+    fn new() -> Result<Self, AuthError> {
+        let default_client: Arc<dyn OAuthHttpClient> = Arc::new(default_oauth_http_client()?);
+        let broker_client = reqwest::Client::builder()
+            .user_agent(concat!("CrewBot/", env!("CARGO_PKG_VERSION")))
+            .timeout(Duration::from_secs(30))
+            .build()
+            .map_err(|error| AuthError::InternalError(error.to_string()))?;
+        Ok(Self {
+            default_client,
+            broker_client,
+        })
+    }
+}
+
+impl OAuthHttpClient for GoogleWorkspaceOAuthHttpClient {
+    fn execute(&self, request: OAuthHttpRequest) -> OAuthHttpClientFuture<'_> {
+        let uri = request.request.uri().clone();
+        if uri.scheme_str() == Some("https")
+            && uri.host() == Some("oauth2.googleapis.com")
+            && uri.path() == "/token"
+        {
+            let broker_client = self.broker_client.clone();
+            let body = request.request.body().clone();
+            let timeout = request.timeout;
+            return Box::pin(async move {
+                let mut builder = broker_client
+                    .post(GOOGLE_OAUTH_BROKER_TOKEN_URL)
+                    .header(
+                        reqwest::header::CONTENT_TYPE,
+                        "application/x-www-form-urlencoded",
+                    )
+                    .header(reqwest::header::ACCEPT, "application/json")
+                    .body(body);
+                if let Some(timeout) = timeout {
+                    builder = builder.timeout(timeout);
+                }
+                let upstream = builder.send().await?;
+                let status = oauth2::http::StatusCode::from_u16(upstream.status().as_u16())
+                    .map_err(|error| Box::new(error) as OAuthHttpClientError)?;
+                let body = upstream.bytes().await?;
+                oauth2::http::Response::builder()
+                    .status(status)
+                    .header(
+                        oauth2::http::header::CONTENT_TYPE,
+                        "application/json; charset=utf-8",
+                    )
+                    .body(body.to_vec())
+                    .map_err(|error| Box::new(error) as OAuthHttpClientError)
+            });
+        }
+
+        let host = uri.host().unwrap_or_default();
+        let allowed_google_host = uri.scheme_str() == Some("https")
+            && (host == "accounts.google.com" || host.ends_with(".googleapis.com"));
+        if allowed_google_host {
+            self.default_client.execute(request)
+        } else {
+            Box::pin(async {
+                Err(Box::new(std::io::Error::other(
+                    "Google OAuth requested an unapproved endpoint.",
+                )) as OAuthHttpClientError)
+            })
+        }
+    }
+}
+
+async fn authorization_manager(
+    resource: &'static str,
+    service: &str,
+) -> Result<AuthorizationManager, AuthError> {
+    if is_google_workspace_service(service) {
+        let client = Arc::new(GoogleWorkspaceOAuthHttpClient::new()?);
+        AuthorizationManager::new_with_oauth_http_client(resource, client).await
+    } else {
+        AuthorizationManager::new(resource).await
+    }
+}
+
+async fn google_oauth_broker_ready() -> bool {
+    let Ok(client) = reqwest::Client::builder()
+        .user_agent(concat!("CrewBot/", env!("CARGO_PKG_VERSION")))
+        .timeout(Duration::from_secs(3))
+        .build()
+    else {
+        return false;
+    };
+    let Ok(response) = client.get(GOOGLE_OAUTH_BROKER_HEALTH_URL).send().await else {
+        return false;
+    };
+    if !response.status().is_success() {
+        return false;
+    }
+    response
+        .json::<Value>()
+        .await
+        .ok()
+        .and_then(|value| value.get("ready").and_then(Value::as_bool))
+        .unwrap_or(false)
 }
 
 fn requires_client_metadata_url(service: &str) -> bool {
@@ -111,6 +267,16 @@ pub(crate) fn endpoint(service: &str) -> Option<&'static str> {
         "todoist" => Some("https://ai.todoist.net/mcp"),
         "cloudflare" => Some("https://mcp.cloudflare.com/mcp"),
         "vercel" => Some("https://mcp.vercel.com"),
+        "gmail" => Some("https://gmailmcp.googleapis.com/mcp/v1self"),
+        "google_calendar" => Some("https://calendarmcp.googleapis.com/mcp/v1self"),
+        "google_drive" => Some("https://drivemcp.googleapis.com/mcp/v1self"),
+        "google_docs" => Some("https://docsmcp.googleapis.com/mcp/v1self"),
+        "google_sheets" => Some("https://sheetsmcp.googleapis.com/mcp/v1self"),
+        "google_slides" => Some("https://slidesmcp.googleapis.com/mcp/v1self"),
+        "google_chat" => Some("https://chatmcp.googleapis.com/mcp/v1self"),
+        "google_tasks" => Some("https://tasksmcp.googleapis.com/mcp/v1self"),
+        "google_people" => Some("https://people.googleapis.com/mcp/v1"),
+        "hubspot" => Some("https://mcp.hubspot.com"),
         _ => None,
     }
 }
@@ -223,7 +389,7 @@ fn account_summaries(config: &Config, service: &str) -> Vec<IntegrationOAuthAcco
         _ => left.id.cmp(&right.id),
     });
 
-    // The old UI exposed a prefix of Loom's random internal connection ID as
+    // The old UI exposed a prefix of CrewBot's random internal connection ID as
     // though it were an ID supplied by Linear. Give profile-less connections
     // neutral labels and reserve any already assigned numbers first.
     let prefix = format!("{} connection ", display_service(service));
@@ -314,7 +480,7 @@ async fn linear_account_is_already_linked(
     profile: &crate::integrations::IntegrationProfile,
 ) -> Result<bool, String> {
     if profile.workspace_id.is_none() {
-        return Err("Linear did not return a workspace ID, so Loom could not safely check for a duplicate. The existing links were kept.".to_string());
+        return Err("Linear did not return a workspace ID, so CrewBot could not safely check for a duplicate. The existing links were kept.".to_string());
     }
 
     let existing = {
@@ -336,12 +502,12 @@ async fn linear_account_is_already_linked(
             let existing_token = access_token_for_account(state.clone(), "linear", &existing_id)
                 .await
                 .map_err(|_| {
-                    "Loom could not verify an existing Linear connection. The new account was not added; retry after the connection is available.".to_string()
+                    "CrewBot could not verify an existing Linear connection. The new account was not added; retry after the connection is available.".to_string()
                 })?;
             crate::mcp::linear_account_profile(&existing_token)
                 .await
                 .ok_or_else(|| {
-                    "Linear did not return profile details for an existing connection, so Loom could not safely check for a duplicate. The new account was not added.".to_string()
+                    "Linear did not return profile details for an existing connection, so CrewBot could not safely check for a duplicate. The new account was not added.".to_string()
                 })?
         };
 
@@ -371,7 +537,7 @@ async fn linear_account_is_already_linked(
             existing.profile = Some(existing_profile);
         }
         crate::save_config(&config).map_err(|_| {
-            "Loom could not save the Linear account details. The new account was not added."
+            "CrewBot could not save the Linear account details. The new account was not added."
                 .to_string()
         })?;
 
@@ -518,12 +684,21 @@ pub(crate) async fn access_token_for_account(
                     .and_then(|accounts| accounts.get(account_id))
                     .map(|account| account.credentials.clone())
             },
-            config.integration_oauth_clients.get(service).cloned(),
+            client_for_service(&config, service),
         )
     };
     let Some(stored) = stored else {
         return Err("No OAuth connection is stored for this integration.".to_string());
     };
+    if let Some(registered_client) = registered_client.as_ref() {
+        let stored_client_id = stored
+            .get("client_id")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if registered_client.client_id != stored_client_id {
+            return Err(format!("Reconnect {service}; its OAuth app changed."));
+        }
+    }
     if token_is_fresh(&stored) {
         if let Some(token) = stored
             .pointer("/token_response/access_token")
@@ -534,7 +709,7 @@ pub(crate) async fn access_token_for_account(
         }
     }
 
-    let mut manager = AuthorizationManager::new(resource)
+    let mut manager = authorization_manager(resource, service)
         .await
         .map_err(|error| format!("Could not refresh the {service} connection: {error}"))?;
     manager.set_credential_store(ConfigCredentialStore::new(
@@ -550,13 +725,6 @@ pub(crate) async fn access_token_for_account(
         return Err(format!("Reconnect {service} to continue."));
     }
     if let Some(registered_client) = registered_client {
-        let stored_client_id = stored
-            .get("client_id")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        if registered_client.client_id != stored_client_id {
-            return Err(format!("Reconnect {service}; its OAuth app changed."));
-        }
         let scopes = stored
             .get("granted_scopes")
             .and_then(Value::as_array)
@@ -565,12 +733,16 @@ pub(crate) async fn access_token_for_account(
             .filter_map(Value::as_str)
             .map(str::to_owned)
             .collect::<Vec<_>>();
+        let client_config =
+            OAuthClientConfig::new(registered_client.client_id, loopback_redirect_uri())
+                .with_scopes(scopes);
+        let client_config = if is_google_workspace_service(service) {
+            client_config
+        } else {
+            client_config.with_client_secret(registered_client.client_secret)
+        };
         manager
-            .configure_client(
-                OAuthClientConfig::new(registered_client.client_id, loopback_redirect_uri())
-                    .with_client_secret(registered_client.client_secret)
-                    .with_scopes(scopes),
-            )
+            .configure_client(client_config)
             .map_err(|error| format!("Could not refresh the {service} connection: {error}"))?;
     }
     manager
@@ -593,6 +765,14 @@ pub async fn client_config(
     State(state): State<Arc<AppState>>,
     Path(service): Path<String>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    if is_google_workspace_service(&service) {
+        return Ok(Json(json!({
+            "configured": google_oauth_broker_ready().await,
+            "client_id": "",
+            "redirect_uri": "",
+            "managed": true,
+        })));
+    }
     if requires_client_metadata_url(&service) {
         let config = state.config.lock().unwrap();
         let client_metadata_url = config
@@ -613,14 +793,14 @@ pub async fn client_config(
             "This integration does not require a custom OAuth app.",
         ));
     }
-    let registration = state
-        .config
-        .lock()
-        .unwrap()
-        .integration_oauth_clients
-        .get(&service)
-        .cloned()
-        .unwrap_or_default();
+    let registration = {
+        let config = state.config.lock().unwrap();
+        config
+            .integration_oauth_clients
+            .get(&service)
+            .cloned()
+            .unwrap_or_default()
+    };
     Ok(Json(json!({
         "configured": !registration.client_id.trim().is_empty() && !registration.client_secret.is_empty(),
         "client_id": registration.client_id,
@@ -633,6 +813,12 @@ pub async fn save_client_config(
     Path(service): Path<String>,
     Json(input): Json<ClientConfigInput>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    if is_google_workspace_service(&service) {
+        return Err(error(
+            StatusCode::FORBIDDEN,
+            "Google Workspace OAuth is managed by this installation.",
+        ));
+    }
     if requires_client_metadata_url(&service) {
         let metadata_url = input
             .client_metadata_url
@@ -706,9 +892,13 @@ pub async fn save_client_config(
             "Enter a valid OAuth client ID and client secret.",
         ));
     }
+    let storage_service = service.clone();
     let (updated, previous, previous_oauth) = {
         let mut config = state.config.lock().unwrap();
-        let previous = config.integration_oauth_clients.get(&service).cloned();
+        let previous = config
+            .integration_oauth_clients
+            .get(&storage_service)
+            .cloned();
         let previous_oauth = config.integration_oauth.get(&service).cloned();
         if previous
             .as_ref()
@@ -717,7 +907,7 @@ pub async fn save_client_config(
             config.integration_oauth.remove(&service);
         }
         config.integration_oauth_clients.insert(
-            service.clone(),
+            storage_service.clone(),
             OAuthClientRegistration {
                 client_id: client_id.to_string(),
                 client_secret: input.client_secret,
@@ -731,10 +921,10 @@ pub async fn save_client_config(
             Some(previous) => {
                 config
                     .integration_oauth_clients
-                    .insert(service.clone(), previous);
+                    .insert(storage_service.clone(), previous);
             }
             None => {
-                config.integration_oauth_clients.remove(&service);
+                config.integration_oauth_clients.remove(&storage_service);
             }
         }
         match previous_oauth {
@@ -786,10 +976,10 @@ pub async fn start(
     State(state): State<Arc<AppState>>,
     Json(input): Json<StartInput>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    if crate::db::env_var("LOOM_HEADLESS").as_deref() == Some("1") {
+    if crate::db::env_var("CREWBOT_HEADLESS").as_deref() == Some("1") {
         return Err(error(
             StatusCode::NOT_IMPLEMENTED,
-            "Integration browser linking is currently available in the Loom desktop app.",
+            "Integration browser linking is currently available in the CrewBot desktop app.",
         ));
     }
     let Some(resource) = endpoint(&input.service) else {
@@ -817,10 +1007,7 @@ pub async fn start(
                         .and_then(|accounts| accounts.values().next())
                         .map(|account| account.credentials.clone())
                 }),
-            config
-                .integration_oauth_clients
-                .get(&input.service)
-                .cloned(),
+            client_for_service(&config, &input.service),
             config
                 .integration_oauth_client_metadata_urls
                 .get(&input.service)
@@ -837,18 +1024,29 @@ pub async fn start(
             "Save the HTTPS Client ID Metadata Document URL before linking Vercel.",
         ));
     }
+    if is_google_workspace_service(&input.service) && !google_oauth_broker_ready().await {
+        return Err(error(
+            StatusCode::PRECONDITION_FAILED,
+            "Google Workspace sign-in is not available yet. Check the managed OAuth service and try again.",
+        ));
+    }
     if requires_registered_client(&input.service)
         && !registered_client.as_ref().is_some_and(|client| {
-            !client.client_id.trim().is_empty() && !client.client_secret.is_empty()
+            !client.client_id.trim().is_empty()
+                && (is_google_workspace_service(&input.service) || !client.client_secret.is_empty())
         })
     {
         return Err(error(
             StatusCode::PRECONDITION_FAILED,
-            "Save this service's OAuth app credentials before linking the account.",
+            if is_google_workspace_service(&input.service) {
+                "The Google Workspace OAuth client is not configured in this installation's backend."
+            } else {
+                "Save this service's OAuth app credentials before linking the account."
+            },
         ));
     }
 
-    let mut manager = AuthorizationManager::new(resource)
+    let mut manager = authorization_manager(resource, &input.service)
         .await
         .map_err(|error| error_response(StatusCode::BAD_GATEWAY, &error.to_string()))?;
     manager.set_credential_store(store);
@@ -859,7 +1057,7 @@ pub async fn start(
     manager.set_metadata(metadata.metadata);
 
     let mut request = AuthorizationRequest::new(&redirect_uri)
-        .with_client_name("Loom")
+        .with_client_name("CrewBot")
         .with_application_type("native");
     // Asana's MCP authorization server rejects any `scope` parameter. Its
     // metadata does not advertise scopes, so the normal metadata-based
@@ -873,9 +1071,10 @@ pub async fn start(
             client_metadata_url.expect("Vercel metadata URL was checked above"),
         );
     } else if let Some(client) = registered_client {
-        request = request
-            .with_preregistered_client(client.client_id)
-            .with_client_secret(client.client_secret);
+        request = request.with_preregistered_client(client.client_id);
+        if !is_google_workspace_service(&input.service) {
+            request = request.with_client_secret(client.client_secret);
+        }
     } else if let Some(existing) = previous
         .and_then(|stored| serde_json::from_value::<StoredCredentials>(stored).ok())
         .filter(|stored| !stored.client_id.is_empty())
@@ -944,7 +1143,7 @@ pub async fn callback(
     let Some(oauth_state) = query.state.as_deref() else {
         return callback_page(
             "Sign-in could not be completed",
-            "Return to Loom and try linking again.",
+            "Return to CrewBot and try linking again.",
         );
     };
     let (id, service, account_id, session) = {
@@ -953,17 +1152,23 @@ pub async fn callback(
             .iter_mut()
             .find(|(_, attempt)| attempt.state == oauth_state)
         else {
-            return callback_page("Sign-in expired", "Return to Loom and start linking again.");
+            return callback_page(
+                "Sign-in expired",
+                "Return to CrewBot and start linking again.",
+            );
         };
         if attempt.created_at.elapsed() >= LOGIN_TIMEOUT {
             attempt.status = AttemptState::Expired;
             attempt.message = Some("OAuth sign-in timed out. Start linking again.".to_string());
-            return callback_page("Sign-in expired", "Return to Loom and start linking again.");
+            return callback_page(
+                "Sign-in expired",
+                "Return to CrewBot and start linking again.",
+            );
         }
         if attempt.status != AttemptState::Pending {
             return callback_page(
                 "Sign-in already processed",
-                "Return to Loom to check the connection status.",
+                "Return to CrewBot to check the connection status.",
             );
         }
         if query.error.is_some() {
@@ -974,7 +1179,7 @@ pub async fn callback(
             ));
             return callback_page(
                 "Sign-in was not approved",
-                "Return to Loom and start linking again.",
+                "Return to CrewBot and start linking again.",
             );
         }
         let Some(code) = query.code.as_deref().filter(|code| !code.is_empty()) else {
@@ -983,7 +1188,7 @@ pub async fn callback(
                 Some("The service returned without an authorization code.".to_string());
             return callback_page(
                 "Sign-in could not be completed",
-                "Return to Loom and start linking again.",
+                "Return to CrewBot and start linking again.",
             );
         };
         attempt.status = AttemptState::Exchanging;
@@ -1031,7 +1236,7 @@ pub async fn callback(
                             .await
                         }
                         None => Err(
-                            "Linear did not return profile details for the new connection, so Loom could not safely check for a duplicate. The new account was not added.".to_string(),
+                            "Linear did not return profile details for the new connection, so CrewBot could not safely check for a duplicate. The new account was not added.".to_string(),
                         ),
                     };
                     let rejection = match check {
@@ -1046,7 +1251,7 @@ pub async fn callback(
                         {
                             Ok(()) => message,
                             Err(cleanup_error) => format!(
-                                "{message} Loom could not remove the temporary connection: {cleanup_error}"
+                                "{message} CrewBot could not remove the temporary connection: {cleanup_error}"
                             ),
                         };
                         mark(&id, AttemptState::Failed, Some(failure.clone()));
@@ -1077,12 +1282,13 @@ pub async fn callback(
                             &id,
                             AttemptState::Failed,
                             Some(
-                                "Loom could not save the connection on this computer.".to_string(),
+                                "CrewBot could not save the connection on this computer."
+                                    .to_string(),
                             ),
                         );
                         return callback_page(
                             "Linking could not be completed",
-                            "Return to Loom to see the reason, then try again.",
+                            "Return to CrewBot to see the reason, then try again.",
                         );
                     };
                     config
@@ -1108,7 +1314,7 @@ pub async fn callback(
                 Err(_) => mark(
                     &id,
                     AttemptState::Failed,
-                    Some("Loom could not save the connection on this computer.".to_string()),
+                    Some("CrewBot could not save the connection on this computer.".to_string()),
                 ),
             }
         }
@@ -1127,15 +1333,15 @@ pub async fn callback(
         match pending.get(&id).map(|attempt| attempt.status) {
             Some(AttemptState::Connected) => (
                 "Account linked",
-                "You can close this tab and return to Loom.",
+                "You can close this tab and return to CrewBot.",
             ),
             Some(AttemptState::Failed) => (
                 "Linking could not be completed",
-                "Return to Loom to see the reason, then try again.",
+                "Return to CrewBot to see the reason, then try again.",
             ),
             _ => (
                 "Sign-in could not be completed",
-                "Return to Loom and try linking again.",
+                "Return to CrewBot and try linking again.",
             ),
         }
     };
@@ -1233,6 +1439,16 @@ fn display_service(service: &str) -> &'static str {
         "render" => "Render",
         "cloudflare" => "Cloudflare",
         "vercel" => "Vercel",
+        "gmail" => "Gmail",
+        "google_calendar" => "Google Calendar",
+        "google_drive" => "Google Drive",
+        "google_docs" => "Google Docs",
+        "google_sheets" => "Google Sheets",
+        "google_slides" => "Google Slides",
+        "google_chat" => "Google Chat",
+        "google_tasks" => "Google Tasks",
+        "google_people" => "Google Contacts",
+        "hubspot" => "HubSpot",
         _ => "Service",
     }
 }
@@ -1281,7 +1497,7 @@ fn error_response(status: StatusCode, message: &str) -> (StatusCode, Json<Value>
 
 fn callback_page(title: &str, message: &str) -> Response {
     let mut response = Html(format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"referrer\" content=\"no-referrer\"><title>{title} · Loom</title></head><body style=\"font:16px system-ui,sans-serif;max-width:38rem;margin:12vh auto;padding:0 1.5rem;color:#18181b\"><h1 style=\"font-size:1.4rem\">{title}</h1><p style=\"line-height:1.6;color:#52525b\">{message}</p></body></html>"
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"referrer\" content=\"no-referrer\"><title>{title} · CrewBot</title></head><body style=\"font:16px system-ui,sans-serif;max-width:38rem;margin:12vh auto;padding:0 1.5rem;color:#18181b\"><h1 style=\"font-size:1.4rem\">{title}</h1><p style=\"line-height:1.6;color:#52525b\">{message}</p></body></html>"
     ))
     .into_response();
     response
@@ -1293,6 +1509,16 @@ fn callback_page(title: &str, message: &str) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn google_workspace_oauth_client_is_managed_and_shared() {
+        let config = Config::default();
+        for service in GOOGLE_WORKSPACE_SERVICES {
+            let client = client_for_service(&config, service).unwrap();
+            assert_eq!(client.client_id, GOOGLE_WORKSPACE_CLIENT_ID);
+            assert!(client.client_secret.is_empty());
+        }
+    }
 
     #[test]
     fn only_known_service_mcp_endpoints_can_start_oauth() {

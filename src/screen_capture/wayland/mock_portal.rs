@@ -259,10 +259,10 @@ impl Capture {
 }
 
 #[test]
-#[ignore = "Run with LOOM_TEST_PRIVATE_BUS=1 dbus-run-session -- cargo test desktop_portal_lifecycle -- --ignored"]
+#[ignore = "Run with CREWBOT_TEST_PRIVATE_BUS=1 dbus-run-session -- cargo test desktop_portal_lifecycle -- --ignored"]
 fn desktop_portal_lifecycle() {
     assert_eq!(
-        std::env::var("LOOM_TEST_PRIVATE_BUS").as_deref(),
+        std::env::var("CREWBOT_TEST_PRIVATE_BUS").as_deref(),
         Ok("1"),
         "A private test bus is required"
     );

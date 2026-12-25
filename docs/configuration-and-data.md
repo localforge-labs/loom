@@ -4,20 +4,22 @@
 
 | Data | Default path |
 | --- | --- |
-| App configuration | `~/.config/loom/config.json` |
-| Account cookies | `~/.config/loom/account-session-cookies.json` |
-| Server identity | `~/.config/loom/server-id` |
-| Conversations, messages, team data, memory | `~/.local/share/loom/chats.db` |
-| Installed binary | `~/.local/bin/loom` |
-| Desktop launcher | `~/.local/share/applications/loom.desktop` |
+| App configuration | `~/.config/crewbot/config.json` |
+| Account cookies | `~/.config/crewbot/account-session-cookies.json` |
+| Server identity | `~/.config/crewbot/server-id` |
+| Conversations, messages, team data, memory | `~/.local/share/crewbot/chats.db` |
+| Installed binary | `~/.local/bin/crewbot` |
+| Desktop launcher | `~/.local/share/applications/crewbot.desktop` |
 
 On Linux/Unix, `XDG_CONFIG_HOME` and `XDG_DATA_HOME` replace the base directories. The app uses `HOME` for home-directory resolution.
 
-![Loom settings](settings.png)
+CrewBot uses its current product name for the executable, environment variables, and data directories. Existing installations should be closed and backed up before their configuration and data are moved into these locations. CrewBot does not migrate those directories automatically.
+
+![CrewBot settings](settings.png)
 
 ## Directory behavior
 
-Loom reads and writes only the paths listed above and respects the configured XDG base directories. It does not search other application directories or migrate data between directories. To transfer an existing data set, stop the app and make a backup before copying its configuration and database into these locations. Loom does not merge databases.
+CrewBot reads and writes only the paths listed above and respects the configured XDG base directories. It does not search other application directories or merge databases. To transfer an existing data set, close the previous app, make a backup, and move its configuration and data folders to the new locations above. Moving the SQLite files preserves their contents; do not copy a database while the app is running.
 
 ## What is stored
 
@@ -29,13 +31,13 @@ The React/Vite output is embedded in the application binary. It is not the live 
 
 ## Backups and resets
 
-There is no built-in cloud backup or restore workflow. To preserve local data, close Loom before copying its configuration and data directories. Because SQLite uses WAL mode, make a consistent database backup with SQLite's backup support or copy the database after the app has closed and its WAL has been checkpointed. Keep `config.json` private because it contains credentials.
+There is no built-in cloud backup or restore workflow. To preserve local data, close CrewBot before copying its configuration and data directories. Because SQLite uses WAL mode, make a consistent database backup with SQLite's backup support or copy the database after the app has closed and its WAL has been checkpointed. Keep `config.json` private because it contains credentials.
 
 Do not delete `chats.db` as a troubleshooting step unless you intend to erase local chat history and memory. Removing configuration also disconnects providers and integrations.
 
 ## Environment overrides
 
-`LOOM_API_KEY` and `LOOM_BASE_URL` override the key and base URL used by configured providers at runtime; they are intended for testing and are not written to config. `LOOM_PORT` selects the local desktop HTTP port. `LOOM_SERVER_HOST`, `LOOM_SERVER_PORT`, `LOOM_SERVER_TOKEN`, and `LOOM_PUBLIC_URL` configure the opt-in headless server; see [Headless server](headless-server.md). `LOOM_CLOUD_URL` is a legacy status indicator and does not enable chat or general cloud sync. Connected server links use the account service separately. `LOOM_GITHUB_CLIENT_ID` and `LOOM_GITHUB_CLIENT_SECRET` can override OAuth settings for the GitHub integration. See [Getting started](getting-started.md) for the complete variable list.
+`CREWBOT_API_KEY` and `CREWBOT_BASE_URL` override the key and base URL used by configured providers at runtime; they are intended for testing and are not written to config. `CREWBOT_PORT` selects the local desktop HTTP port. `CREWBOT_SERVER_HOST`, `CREWBOT_SERVER_PORT`, `CREWBOT_SERVER_TOKEN`, and `CREWBOT_PUBLIC_URL` configure the opt-in headless server; see [Headless server](headless-server.md). `CREWBOT_CLOUD_URL` is a legacy status indicator and does not enable chat or general cloud sync. Connected server links use the account service separately. `CREWBOT_GITHUB_CLIENT_ID` and `CREWBOT_GITHUB_CLIENT_SECRET` can override OAuth settings for the GitHub integration. See [Getting started](getting-started.md) for the complete variable list.
 
 ## Local API access
 

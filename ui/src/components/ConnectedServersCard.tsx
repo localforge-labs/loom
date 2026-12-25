@@ -3,7 +3,7 @@ import { ExternalLink, Loader2, RefreshCw, Server } from "@/components/ui/icons"
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { ConnectedLoomServer } from "../api";
+import { ConnectedCrewBotServer } from "../api";
 import { listConnectedServers } from "../serverRegistry";
 
 function relativeSeen(value: string): string {
@@ -17,7 +17,7 @@ function relativeSeen(value: string): string {
 }
 
 export default function ConnectedServersCard({ accountId }: { accountId: string }) {
-  const [servers, setServers] = useState<ConnectedLoomServer[]>([]);
+  const [servers, setServers] = useState<ConnectedCrewBotServer[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -26,7 +26,7 @@ export default function ConnectedServersCard({ accountId }: { accountId: string 
     try {
       setServers(await listConnectedServers());
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Connected Loom servers could not be loaded.");
+      setError(err instanceof Error ? err.message : "Connected CrewBot servers could not be loaded.");
     } finally {
       setLoading(false);
     }
@@ -42,7 +42,7 @@ export default function ConnectedServersCard({ accountId }: { accountId: string 
           setError("");
         }
       } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : "Connected Loom servers could not be loaded.");
+        if (!cancelled) setError(err instanceof Error ? err.message : "Connected CrewBot servers could not be loaded.");
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -58,8 +58,8 @@ export default function ConnectedServersCard({ accountId }: { accountId: string 
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2"><Server className="size-4 text-muted-foreground" />Connected Loom servers</CardTitle>
-        <CardDescription>Headless Loom servers signed in to this account appear here automatically.</CardDescription>
+        <CardTitle className="flex items-center gap-2"><Server className="size-4 text-muted-foreground" />Connected CrewBot servers</CardTitle>
+        <CardDescription>Headless CrewBot servers signed in to this account appear here automatically.</CardDescription>
         <CardAction>
           <Button variant="ghost" size="icon-sm" aria-label="Refresh connected servers" onClick={() => void refresh()} disabled={loading}>
             {loading ? <Loader2 className="animate-spin" /> : <RefreshCw />}
@@ -69,13 +69,13 @@ export default function ConnectedServersCard({ accountId }: { accountId: string 
       <CardContent className="space-y-3">
         {error ? (
           <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-            {error}. Sign in again if this account was created by an older Loom version.
+            {error}. Sign in again if this account was created by an older CrewBot version.
           </div>
         ) : loading ? (
           <div className="flex items-center gap-2 py-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Loading servers…</div>
         ) : servers.length === 0 ? (
           <p className="rounded-lg border border-dashed border-border px-3 py-3 text-sm text-muted-foreground">
-            No servers yet. Sign in to a headless Loom server configured with its public URL to add it to this account.
+            No servers yet. Sign in to a headless CrewBot server configured with its public URL to add it to this account.
           </p>
         ) : (
           <ul className="space-y-2">

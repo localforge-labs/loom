@@ -10,9 +10,34 @@ export const dataApiUrl = authUrl
 
 export const authClient = createAuthClient(authUrl);
 
+async function requestEmailOtp(path: string, body: Record<string, string>) {
+  const response = await fetch(`${authUrl}/${path}`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await response.json().catch(() => null) as { message?: string; error?: string } | null;
+  if (!response.ok || data?.error) {
+    throw new Error(data?.message || data?.error || "The email verification request failed.");
+  }
+}
+
+export function sendEmailVerificationCode(email: string) {
+  return requestEmailOtp("email-otp/send-verification-otp", {
+    email,
+    type: "email-verification",
+  });
+}
+
+export function verifyEmailCode(email: string, otp: string) {
+  return requestEmailOtp("email-otp/verify-email", { email, otp });
+}
+
 type NeonAccount = {
   id: string;
   email: string;
+  emailVerified?: boolean;
   name?: string | null;
   image?: string | null;
   createdAt?: Date | string;
@@ -29,6 +54,7 @@ export function accountFromNeonUser(user: NeonAccount, linkedProviders: string[]
   return {
     id: user.id,
     email: user.email,
+    email_verified: user.emailVerified ?? false,
     name: user.name || "",
     image: user.image || null,
     created_at: createdAtMs,
@@ -40,7 +66,7 @@ export function accountFromNeonUser(user: NeonAccount, linkedProviders: string[]
 
 export async function getSignedInAccount(): Promise<Account | null> {
   const result = await authClient.getSession();
-  if (result.error) throw new Error(result.error.message || "Could not check your Loom account.");
+  if (result.error) throw new Error(result.error.message || "Could not check your CrewBot account.");
   if (!result.data?.user) return null;
   const accounts = await authClient.listAccounts();
   const linkedProviders = accounts.error

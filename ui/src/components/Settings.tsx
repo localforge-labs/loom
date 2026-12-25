@@ -36,6 +36,7 @@ import {
   RefreshCw,
   Save,
   Trash2,
+  X,
   type LucideIcon,
 } from "@/components/ui/icons";
 import { Agent, api, AppInfo, AppState, LinkOpenMode, McpApprovalMode, MemoryEntry, UpdateStatus } from "../api";
@@ -44,17 +45,20 @@ import AgentIdentity from "./AgentIdentity";
 import FilePicker from "./FilePicker";
 import ToolbarActions from "./ToolbarActions";
 
-function memoryKey(memory: Pick<MemoryEntry, "scope" | "conversation_id">) {
-  return `${memory.scope}:${memory.conversation_id}`;
+function memoryKey(memory: Pick<MemoryEntry, "id" | "scope" | "conversation_id">) {
+  return memory.id || `${memory.scope}:${memory.conversation_id}`;
 }
 
 function MemoryManager() {
   const [memories, setMemories] = useState<MemoryEntry[]>([]);
+  const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [deleting, setDeleting] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const openButtonRef = useRef<HTMLButtonElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
   const refresh = async () => {
     setBusy(true);
     setError("");
@@ -64,10 +68,41 @@ function MemoryManager() {
   };
   useEffect(() => { void refresh(); }, []);
 
+  useEffect(() => {
+    if (!open) return;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    closeButtonRef.current?.focus();
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setOpen(false);
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const dialog = document.getElementById("settings-memory-dialog");
+      const focusable = dialog?.querySelectorAll<HTMLElement>("button:not([disabled]), textarea:not([disabled])");
+      if (!focusable?.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      (openButtonRef.current || previousFocus)?.focus();
+    };
+  }, [open]);
+
   const save = async (memory: MemoryEntry) => {
     setBusy(true); setError("");
     try {
-      await api.updateMemory({ scope: memory.scope, conversation_id: memory.conversation_id, content: draft });
+      await api.updateMemory({ id: memory.id, scope: memory.scope, conversation_id: memory.conversation_id, content: draft });
       setEditing(null);
       await refresh();
     } catch (e: any) { setError(e.message || "Could not save this memory."); }
@@ -88,45 +123,85 @@ function MemoryManager() {
       <div className="flex items-center justify-between gap-3">
         <div>
           <p className="text-sm font-medium">Saved memories</p>
-          <p className="text-xs text-muted-foreground">Review and manage notes Loom keeps on this computer.</p>
+          <p className="text-xs text-muted-foreground">Review and manage notes CrewBot keeps on this computer.</p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => void refresh()} disabled={busy}>
-          <RefreshCw className={busy ? "animate-spin" : ""} /> Refresh
-        </Button>
+        <div className="flex shrink-0 items-center gap-2">
+          <Badge variant="outline">{memories.length} {memories.length === 1 ? "note" : "notes"}</Badge>
+          <Button ref={openButtonRef} variant="outline" size="sm" onClick={() => setOpen(true)}>
+            View memories
+          </Button>
+        </div>
       </div>
       {error && <Alert variant="destructive">{error}</Alert>}
-      {!busy && memories.length === 0 && <p className="rounded-xl border border-dashed border-border/70 px-3 py-4 text-sm text-muted-foreground">No saved memories yet.</p>}
-      <div className="space-y-2">
-        {memories.map((memory) => {
-          const key = memoryKey(memory);
-          const isEditing = editing === key;
-          const label = memory.scope === "global" ? "Shared across chats" : memory.conversation_title || "Team chat";
-          return <div key={key} className="rounded-xl border border-border/60 bg-background/35 p-3">
-            <div className="mb-2 flex items-center justify-between gap-3">
+      {open && (
+        <div
+          className="crewbot-dialog-backdrop fixed inset-0 z-[100] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setOpen(false);
+          }}
+        >
+          <section
+            id="settings-memory-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="settings-memory-title"
+            className="crewbot-dialog-panel flex max-h-[min(86vh,900px)] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-2xl outline-none"
+          >
+            <header className="flex items-start justify-between gap-4 border-b border-border/60 px-5 py-4">
               <div className="min-w-0">
-                <p className="truncate text-xs font-medium">{label}</p>
-                <p className="text-[11px] text-muted-foreground">Updated {new Date(memory.updated_at * 1000).toLocaleString()}</p>
+                <h2 id="settings-memory-title" className="text-base font-semibold">Saved memories</h2>
+                <p className="mt-1 text-sm text-muted-foreground">Full notes stored on this computer.</p>
               </div>
-              <div className="flex shrink-0 items-center gap-1">
-                {isEditing ? <>
-                  <Button size="sm" onClick={() => void save(memory)} disabled={busy || draft.length > 6000}><Save /> Save</Button>
-                  <Button size="sm" variant="ghost" onClick={() => setEditing(null)} disabled={busy}>Cancel</Button>
-                </> : <>
-                  <Button size="icon-sm" variant="ghost" aria-label="Edit memory" onClick={() => { setDraft(memory.content); setEditing(key); setDeleting(null); }}><Pencil /></Button>
-                  {deleting === key ? <>
-                    <Button size="sm" variant="destructive" onClick={() => void remove(memory)} disabled={busy}>Delete</Button>
-                    <Button size="sm" variant="ghost" onClick={() => setDeleting(null)} disabled={busy}>Cancel</Button>
-                  </> : <Button size="icon-sm" variant="ghost" aria-label="Delete memory" onClick={() => { setDeleting(key); setEditing(null); }}><Trash2 /></Button>}
-                </>}
+              <div className="flex shrink-0 items-center gap-2">
+                <Badge variant="outline">{memories.length} {memories.length === 1 ? "note" : "notes"}</Badge>
+                <Button variant="outline" size="sm" onClick={() => void refresh()} disabled={busy}>
+                  <RefreshCw className={busy ? "animate-spin" : ""} /> Refresh
+                </Button>
+                <Button ref={closeButtonRef} variant="ghost" size="icon-sm" onClick={() => setOpen(false)} aria-label="Close saved memories">
+                  <X />
+                </Button>
               </div>
+            </header>
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">
+              {error && <Alert variant="destructive">{error}</Alert>}
+              {busy && memories.length === 0 ? (
+                <p className="py-8 text-center text-sm text-muted-foreground">Loading memories…</p>
+              ) : memories.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-border/70 px-3 py-8 text-center text-sm text-muted-foreground">No saved memories yet.</p>
+              ) : memories.map((memory) => {
+                const key = memoryKey(memory);
+                const isEditing = editing === key;
+                const label = memory.scope === "global" ? "Shared across chats" : memory.conversation_title || "Team chat";
+                return <div key={key} className="rounded-xl border border-border/60 bg-background/35 p-3">
+                  <div className="mb-2 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-medium">{label}</p>
+                      <p className="text-[11px] text-muted-foreground">Updated {new Date(memory.updated_at * 1000).toLocaleString()}</p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      {isEditing ? <>
+                        <Button size="sm" onClick={() => void save(memory)} disabled={busy || draft.length > 6000}><Save /> Save</Button>
+                        <Button size="sm" variant="ghost" onClick={() => setEditing(null)} disabled={busy}>Cancel</Button>
+                      </> : <>
+                        <Button size="icon-sm" variant="ghost" aria-label="Edit memory" onClick={() => { setDraft(memory.content); setEditing(key); setDeleting(null); }}><Pencil /></Button>
+                        {deleting === key ? <>
+                          <Button size="sm" variant="destructive" onClick={() => void remove(memory)} disabled={busy}>Delete</Button>
+                          <Button size="sm" variant="ghost" onClick={() => setDeleting(null)} disabled={busy}>Cancel</Button>
+                        </> : <Button size="icon-sm" variant="ghost" aria-label="Delete memory" onClick={() => { setDeleting(key); setEditing(null); }}><Trash2 /></Button>}
+                      </>}
+                    </div>
+                  </div>
+                  {isEditing ? <>
+                    <Textarea value={draft} maxLength={6000} onChange={(event) => setDraft(event.target.value)} className="min-h-28 rounded-xl" aria-label="Edit saved memory" />
+                    <p className="mt-1 text-right text-[11px] text-muted-foreground">{draft.length}/6000</p>
+                  </> : <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">{memory.content}</p>}
+                </div>;
+              })}
             </div>
-            {isEditing ? <>
-              <Textarea value={draft} maxLength={6000} onChange={(event) => setDraft(event.target.value)} className="min-h-28 rounded-xl" aria-label="Edit saved memory" />
-              <p className="mt-1 text-right text-[11px] text-muted-foreground">{draft.length}/6000</p>
-            </> : <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">{memory.content}</p>}
-          </div>;
-        })}
-      </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }
@@ -242,7 +317,7 @@ export default function SettingsPage({
       setUpdateStatus(await api.restartForUpdate());
     } catch (cause) {
       setRestarting(false);
-      setUpdateActionError(cause instanceof Error ? cause.message : "Could not restart Loom.");
+      setUpdateActionError(cause instanceof Error ? cause.message : "Could not restart CrewBot.");
     }
   };
 
@@ -271,9 +346,9 @@ export default function SettingsPage({
     setWorkspace(state.settings.workspace || "");
     setDefaultAgentId(state.settings.default_agent_id || regularAgents[0]?.id || "");
     let savedLauncherId = "";
-    try { savedLauncherId = localStorage.getItem("loom.special-yarn-launcher") || ""; } catch { /* optional preference */ }
+    try { savedLauncherId = localStorage.getItem("crewbot.special-yarn-launcher") || ""; } catch { /* optional preference */ }
     const selectedLauncher = specialAgents.find((agent) => agent.id === savedLauncherId)
-      || specialAgents.find((agent) => agent.id === "loom-megathread")
+      || specialAgents.find((agent) => agent.id === "crewbot-megathread")
       || specialAgents[0];
     setLauncherSpecialAgentId(selectedLauncher?.id || "");
     setMemoryEnabled(state.settings.memory_enabled);
@@ -321,7 +396,7 @@ export default function SettingsPage({
             <div className="space-y-1">
               <h2 className="text-2xl font-semibold tracking-tight">Settings</h2>
               <p className="text-sm text-muted-foreground">
-                Choose how Loom responds, uses tools, and stores your work on this computer.
+                Choose how CrewBot responds, uses tools, and stores your work on this computer.
               </p>
             </div>
           </div>
@@ -355,8 +430,8 @@ export default function SettingsPage({
           <div className="grid gap-4 md:grid-cols-2">
             <Card id="settings-overview" className="scroll-mt-6">
               <CardHeader>
-                <CardTitle>About Loom</CardTitle>
-                <CardDescription>Check the installed release and keep Loom up to date.</CardDescription>
+                <CardTitle>About CrewBot</CardTitle>
+                <CardDescription>Check the installed release and keep CrewBot up to date.</CardDescription>
               </CardHeader>
               <CardContent className="space-y-3 text-sm">
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -391,7 +466,7 @@ export default function SettingsPage({
                   {updateStatus?.restart_available && (
                     <Button size="sm" onClick={() => void restartWithUpdate()} disabled={restarting}>
                       {restarting ? <Loader2 className="animate-spin" /> : <RefreshCw />}
-                      {restarting ? "Restarting…" : "Restart Loom now"}
+                      {restarting ? "Restarting…" : "Restart CrewBot now"}
                     </Button>
                   )}
                   {updateStatus?.phase === "available" && updateStatus.release_url && (
@@ -412,7 +487,7 @@ export default function SettingsPage({
               <CardHeader>
                 <CardTitle>Connections</CardTitle>
                 <CardDescription>
-                  Manage the services Loom uses and the Agents configured for them.
+                  Manage the services CrewBot uses and the Agents configured for them.
                 </CardDescription>
               </CardHeader>
               <CardContent className="flex flex-wrap items-center gap-2">
@@ -430,7 +505,7 @@ export default function SettingsPage({
                   </Button>
                 )}
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <AgentAvatar name="Agent" size={20} animated={false} />
+                  <AgentAvatar name="Agent" size={20} />
                   {state ? `${state.agents.length} ${state.agents.length === 1 ? "Agent" : "Agents"}` : "no Agents"}
                 </div>
               </CardContent>
@@ -481,8 +556,8 @@ export default function SettingsPage({
                     onValueChange={(value) => {
                       if (!value) return;
                       setLauncherSpecialAgentId(value);
-                      try { localStorage.setItem("loom.special-yarn-launcher", value); } catch { /* optional preference */ }
-                      window.dispatchEvent(new CustomEvent("loom:special-yarn-launcher", { detail: value }));
+                      try { localStorage.setItem("crewbot.special-yarn-launcher", value); } catch { /* optional preference */ }
+                      window.dispatchEvent(new CustomEvent("crewbot:special-yarn-launcher", { detail: value }));
                     }}
                   >
                     <SelectTrigger id="special-yarn-launcher" className="w-full max-w-[360px]">
@@ -611,13 +686,13 @@ export default function SettingsPage({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="external">Default browser</SelectItem>
-                  <SelectItem value="in_app">Loom Browser tab</SelectItem>
+                  <SelectItem value="in_app">CrewBot Browser tab</SelectItem>
                 </SelectContent>
               </Select>
               <p className="text-sm text-muted-foreground">
                 {linkOpenMode === "external"
                   ? "Links open in your usual browser. The chat stays exactly where it is."
-                  : "Links open in Loom Browser, a separate tab in this window with Back, Forward, Reload, and Open in browser controls."}
+                  : "Links open in CrewBot Browser, a separate tab in this window with Back, Forward, Reload, and Open in browser controls."}
               </p>
             </CardContent>
           </Card>
@@ -648,7 +723,7 @@ export default function SettingsPage({
                 </Select>
                 <p className="text-sm text-muted-foreground">
                   {mcpApprovalMode === "balanced"
-                    ? "Known read-only Loom tools run automatically. Local Access runs ordinary file and command actions automatically; destructive or sensitive actions ask. Internet and Browser Control ask for approval, and you can grant an eligible capability for this reply only."
+                    ? "Known read-only CrewBot tools run automatically. Local Access runs ordinary file and command actions automatically; destructive or sensitive actions ask. Internet and Browser Control ask for approval, and you can grant an eligible capability for this reply only."
                     : mcpApprovalMode === "manual"
                       ? "Every tool call asks first. For Local Access, one approval covers ordinary file and command actions for that Agent’s reply. Destructive or sensitive actions still ask each time. Sensitive browser steps return to you in chat."
                       : "Every eligible tool exposed to an enabled Agent runs automatically, including Internet requests and Browser Control. Local Access runs ordinary file and command actions automatically, but destructive or sensitive actions still ask."}
@@ -660,7 +735,7 @@ export default function SettingsPage({
                 </Alert>
               )}
               <p className="text-xs text-muted-foreground">
-                Loom’s MCP server exposes read-only app summaries and skills. Internet tools use public GET requests only. Task grants are temporary, limited to the current Agent reply, and do not change this setting.
+                CrewBot’s MCP server exposes read-only app summaries and skills. Internet tools use public GET requests only. Task grants are temporary, limited to the current Agent reply, and do not change this setting.
               </p>
             </CardContent>
           </Card>
@@ -704,13 +779,13 @@ export default function SettingsPage({
               <div className="flex items-center justify-between gap-4">
                 <span className="text-muted-foreground">Chat database</span>
                 <code className="truncate rounded-md bg-muted px-2 py-1 text-xs text-foreground">
-                  {state?.data_dir || "~/.local/share/loom"}
+                  {state?.data_dir || "~/.local/share/crewbot"}
                 </code>
               </div>
               <div className="flex items-center justify-between gap-4">
                 <span className="text-muted-foreground">Settings file</span>
                 <code className="truncate rounded-md bg-muted px-2 py-1 text-xs text-foreground">
-                  ~/.config/loom/config.json
+                  ~/.config/crewbot/config.json
                 </code>
               </div>
             </CardContent>

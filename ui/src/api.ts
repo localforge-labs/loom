@@ -34,6 +34,7 @@ export type Message = {
 };
 
 export type MemoryEntry = {
+  id: string;
   scope: "global" | "team_chat";
   conversation_id: string;
   conversation_title: string | null;
@@ -56,6 +57,7 @@ export type MessageMeta = {
   assignment_skill_id?: string;
   response_time_ms?: number;
   tool_activities?: McpToolActivity[];
+  memory_saved?: boolean;
   [key: string]: any;
 };
 
@@ -183,7 +185,7 @@ export type UpdateStatus = {
   restart_available: boolean;
 };
 
-export type LoomServerInfo = {
+export type CrewBotServerInfo = {
   instance_id: string;
   name: string;
   headless: boolean;
@@ -192,7 +194,7 @@ export type LoomServerInfo = {
   app_version: string;
 };
 
-export type ConnectedLoomServer = {
+export type ConnectedCrewBotServer = {
   instance_id: string;
   name: string;
   public_url: string;
@@ -347,11 +349,12 @@ export type Attachment = { path: string; name?: string };
 export type Account = {
   id: string;
   email: string;
+  email_verified?: boolean;
   created_at: number;
   name?: string;
   image?: string | null;
   profile_sync_available?: boolean;
-  auth_source?: "loom" | "neon";
+  auth_source?: "crewbot" | "neon";
   linked_providers?: string[];
 };
 
@@ -371,7 +374,7 @@ export type IntegrationAccountProfile = {
   workspace_name?: string | null;
 };
 export type IntegrationStatus = { connected: boolean; login: string | null; connection_method?: "oauth" | "token" | "none"; profile?: IntegrationAccountProfile | null };
-export type ExternalIntegrationName = "notion" | "linear" | "slack" | "gitlab" | "jira" | "asana" | "todoist" | "render" | "cloudflare" | "vercel";
+export type ExternalIntegrationName = "notion" | "linear" | "slack" | "gitlab" | "jira" | "asana" | "todoist" | "render" | "cloudflare" | "vercel" | "gmail" | "google_calendar" | "google_drive" | "google_docs" | "google_sheets" | "google_slides" | "google_chat" | "google_tasks" | "google_people" | "hubspot";
 export type ExternalIntegrationStatus = {
   connected: boolean;
   account: string | null;
@@ -380,9 +383,10 @@ export type ExternalIntegrationStatus = {
 };
 export type IntegrationOAuthClientConfig = {
   configured: boolean;
-  client_id: string;
+  client_id?: string;
   client_metadata_url?: string;
-  redirect_uri: string;
+  redirect_uri?: string;
+  managed?: boolean;
 };
 export type IntegrationOAuthAttempt = { id: string; url: string; timeout_seconds: number };
 export type IntegrationOAuthAccount = { id: string; account: string; profile?: IntegrationAccountProfile | null };
@@ -435,7 +439,7 @@ async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
   } catch (cause) {
     const reason = cause instanceof Error ? cause.message.trim() : "";
     throw new Error(
-      `Loom could not reach its local service for ${url}.${reason ? ` ${reason}` : " Check that Loom is still running, then retry."}`,
+      `CrewBot could not reach its local service for ${url}.${reason ? ` ${reason}` : " Check that CrewBot is still running, then retry."}`,
     );
   }
   const text = await res.text();
@@ -454,7 +458,7 @@ export const api = {
   updateStatus: () => jsonFetch<UpdateStatus>("/api/app/update"),
   checkForUpdates: () => jsonFetch<UpdateStatus>("/api/app/update", { method: "POST" }),
   restartForUpdate: () => jsonFetch<UpdateStatus>("/api/app/update/restart", { method: "POST" }),
-  serverInfo: () => jsonFetch<LoomServerInfo>("/api/server/info"),
+  serverInfo: () => jsonFetch<CrewBotServerInfo>("/api/server/info"),
   dataApiToken: () => jsonFetch<{ token: string }>("/api/auth/token"),
   state: () => jsonFetch<AppState>("/api/state"),
   signup: (email: string, password: string, name: string, image: string) => jsonFetch<{ account: Account }>("/api/auth/sign-up", {
@@ -586,9 +590,9 @@ export const api = {
   saveSettings: (payload: Record<string, unknown>) =>
     jsonFetch<{ ok: boolean }>("/api/settings", { method: "POST", body: JSON.stringify(payload) }),
   listMemories: () => jsonFetch<{ memories: MemoryEntry[] }>("/api/memories"),
-  updateMemory: (memory: Pick<MemoryEntry, "scope" | "conversation_id"> & { content: string }) =>
+  updateMemory: (memory: Pick<MemoryEntry, "id" | "scope" | "conversation_id"> & { content: string }) =>
     jsonFetch<{ ok: boolean }>("/api/memories", { method: "PUT", body: JSON.stringify(memory) }),
-  deleteMemory: (memory: Pick<MemoryEntry, "scope" | "conversation_id">) =>
+  deleteMemory: (memory: Pick<MemoryEntry, "id" | "scope" | "conversation_id">) =>
     jsonFetch<{ ok: boolean }>("/api/memories", { method: "DELETE", body: JSON.stringify(memory) }),
   decideMcpApproval: (id: string, approved: boolean, allowForTask = false, confirmed = false) =>
     jsonFetch<{ ok: boolean; second_confirmation_required?: boolean }>(`/api/mcp/approvals/${encodeURIComponent(id)}`, {
@@ -832,7 +836,7 @@ export async function postStream(
   buf += decoder.decode();
   if (buf.trim()) dispatchFrame(buf);
   if (!signal?.aborted && !sawDone) {
-    onEvent({ type: "error", message: "The response stream ended before Loom received a complete reply." });
+    onEvent({ type: "error", message: "The response stream ended before CrewBot received a complete reply." });
   }
 }
 

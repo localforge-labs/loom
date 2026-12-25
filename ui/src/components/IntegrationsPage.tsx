@@ -71,6 +71,7 @@ const EXTERNAL_INTEGRATIONS: Record<ExternalIntegrationName, {
   needsAsanaWorkspace?: boolean;
   supportsOAuth?: boolean;
   oauthClientSetup?: boolean;
+  googleWorkspaceOAuth?: boolean;
   oauthMetadataSetup?: boolean;
   supportsToken?: boolean;
   searchSupported?: boolean;
@@ -79,7 +80,7 @@ const EXTERNAL_INTEGRATIONS: Record<ExternalIntegrationName, {
   notion: {
     name: "Notion",
     summary: "Find and update pages in a workspace shared with your Notion integration.",
-    permissions: "Link your Notion account with its hosted MCP service, or use an internal integration token for the local search and action APIs. Share the pages or parent pages Loom should access. Agent changes require approval in Loom.",
+    permissions: "Link your Notion account with its hosted MCP service, or use an internal integration token for the local search and action APIs. Share the pages or parent pages CrewBot should access. Agent changes require approval in CrewBot.",
     supportsOAuth: true,
     tokenLabel: "Internal integration secret",
     placeholder: "ntn_… or secret_…",
@@ -89,7 +90,7 @@ const EXTERNAL_INTEGRATIONS: Record<ExternalIntegrationName, {
   linear: {
     name: "Linear",
     summary: "Search issues and use Linear's provider MCP tools from your Agents.",
-    permissions: "Link your Linear account with its hosted MCP service, or use a Linear API key. The connection inherits your account permissions; Loom asks before any remote change.",
+    permissions: "Link your Linear account with its hosted MCP service, or use a Linear API key. The connection inherits your account permissions; CrewBot asks before any remote change.",
     supportsOAuth: true,
     tokenLabel: "Linear API key",
     placeholder: "lin_api_…",
@@ -99,7 +100,7 @@ const EXTERNAL_INTEGRATIONS: Record<ExternalIntegrationName, {
   slack: {
     name: "Slack",
     summary: "Search messages and send, edit, or delete messages available to your Slack app.",
-    permissions: "Link your Slack account through its hosted MCP service or use a Slack token. Message access and changes follow your app, account, channel membership, and workspace policies. Agent changes require approval in Loom.",
+    permissions: "Link your Slack account through its hosted MCP service or use a Slack token. Message access and changes follow your app, account, channel membership, and workspace policies. Agent changes require approval in CrewBot.",
     supportsOAuth: true,
     oauthClientSetup: true,
     tokenLabel: "Slack user token",
@@ -110,7 +111,7 @@ const EXTERNAL_INTEGRATIONS: Record<ExternalIntegrationName, {
   gitlab: {
     name: "GitLab",
     summary: "Search, create, edit, close, reopen, and delete issues in projects available to your GitLab account.",
-    permissions: "Link your GitLab account with its hosted MCP service, or use a personal access token with api and read_user scopes. Loom exposes allowlisted issue actions, and every Agent change requires approval.",
+    permissions: "Link your GitLab account with its hosted MCP service, or use a personal access token with api and read_user scopes. CrewBot exposes allowlisted issue actions, and every Agent change requires approval.",
     supportsOAuth: true,
     tokenLabel: "GitLab personal access token",
     placeholder: "glpat-…",
@@ -120,7 +121,7 @@ const EXTERNAL_INTEGRATIONS: Record<ExternalIntegrationName, {
   jira: {
     name: "Jira",
     summary: "Search, create, edit, transition, and delete issues in your Jira Cloud site.",
-    permissions: "Link your Atlassian account with its hosted MCP service, or connect with an API token, account email, and Jira Cloud site. Your Jira permissions determine which changes are allowed; Agent changes require approval in Loom.",
+    permissions: "Link your Atlassian account with its hosted MCP service, or connect with an API token, account email, and Jira Cloud site. Your Jira permissions determine which changes are allowed; Agent changes require approval in CrewBot.",
     supportsOAuth: true,
     tokenLabel: "Atlassian API token",
     placeholder: "Paste your API token",
@@ -131,7 +132,7 @@ const EXTERNAL_INTEGRATIONS: Record<ExternalIntegrationName, {
   asana: {
     name: "Asana",
     summary: "Search, create, edit, complete, reopen, and delete tasks in an Asana workspace you can access.",
-    permissions: "Link your Asana account through its hosted MCP service or use a personal access token. Loom can only make changes your Asana account is allowed to make, and asks before every Agent change. Asana's task-search endpoint may require a premium workspace.",
+    permissions: "Link your Asana account through its hosted MCP service or use a personal access token. CrewBot can only make changes your Asana account is allowed to make, and asks before every Agent change. Asana's task-search endpoint may require a premium workspace.",
     supportsOAuth: true,
     oauthClientSetup: true,
     tokenLabel: "Asana personal access token",
@@ -143,7 +144,7 @@ const EXTERNAL_INTEGRATIONS: Record<ExternalIntegrationName, {
   todoist: {
     name: "Todoist",
     summary: "Find, create, edit, complete, reopen, and delete tasks using Todoist's API.",
-    permissions: "Link your Todoist account with its hosted MCP service, or use a Todoist API token. Loom uses filters such as today, overdue, or priority 1. Every Agent change requires approval in Loom.",
+    permissions: "Link your Todoist account with its hosted MCP service, or use a Todoist API token. CrewBot uses filters such as today, overdue, or priority 1. Every Agent change requires approval in CrewBot.",
     supportsOAuth: true,
     tokenLabel: "Todoist API token",
     placeholder: "Paste your API token",
@@ -154,7 +155,7 @@ const EXTERNAL_INTEGRATIONS: Record<ExternalIntegrationName, {
   render: {
     name: "Render",
     summary: "Use Render's official MCP tools to inspect and manage your services, deploys, and infrastructure.",
-    permissions: "Connect a Render API key. Loom uses Render's official MCP server with the key's workspace permissions; remote changes still require your approval in chat.",
+    permissions: "Connect a Render API key. CrewBot uses Render's official MCP server with the key's workspace permissions; remote changes still require your approval in chat.",
     tokenLabel: "Render API key",
     placeholder: "rnd_…",
     helpUrl: "https://render.com/docs/api-keys",
@@ -164,7 +165,7 @@ const EXTERNAL_INTEGRATIONS: Record<ExternalIntegrationName, {
   cloudflare: {
     name: "Cloudflare",
     summary: "Use Cloudflare's official MCP tools for your account and infrastructure.",
-    permissions: "Link your Cloudflare account through its hosted MCP service, or use an API token with only the permissions you need. Loom asks before remote changes.",
+    permissions: "Link your Cloudflare account through its hosted MCP service, or use an API token with only the permissions you need. CrewBot asks before remote changes.",
     supportsOAuth: true,
     tokenLabel: "Cloudflare API token",
     placeholder: "Paste an API token",
@@ -175,7 +176,7 @@ const EXTERNAL_INTEGRATIONS: Record<ExternalIntegrationName, {
   vercel: {
     name: "Vercel",
     summary: "Use Vercel's official MCP tools for projects, deployments, and account resources.",
-    permissions: "Link your Vercel account with OAuth. Vercel requires Loom's public HTTPS Client ID Metadata Document URL, which you provide below; the document must list Loom's callback URL. Loom asks before remote changes.",
+    permissions: "Link your Vercel account with OAuth. Vercel requires CrewBot's public HTTPS Client ID Metadata Document URL, which you provide below; the document must list CrewBot's callback URL. CrewBot asks before remote changes.",
     supportsOAuth: true,
     supportsToken: false,
     oauthMetadataSetup: true,
@@ -184,6 +185,136 @@ const EXTERNAL_INTEGRATIONS: Record<ExternalIntegrationName, {
     placeholder: "API token connection is not supported",
     helpUrl: "https://vercel.com/docs/agent-resources/vercel-mcp",
     helpLabel: "Vercel MCP connection guide",
+  },
+  gmail: {
+    name: "Gmail",
+    summary: "Search mail, read threads, organize labels, and manage drafts with your Google account.",
+    permissions: "Connect your Google account through CrewBot's managed sign-in and choose only the Gmail scopes you need. CrewBot uses Gmail's self-mode MCP endpoint, which omits tools that require a separate interactive approval prompt; email and draft changes still follow CrewBot's approval controls.",
+    supportsOAuth: true,
+    googleWorkspaceOAuth: true,
+    supportsToken: false,
+    tokenLabel: "OAuth only",
+    placeholder: "Connect your Google account",
+    helpUrl: "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    helpLabel: "Set up Google Workspace MCP",
+    searchSupported: false,
+  },
+  google_calendar: {
+    name: "Google Calendar",
+    summary: "Find events, check availability, and manage calendar schedules.",
+    permissions: "Connect your Google account through CrewBot's managed sign-in and choose the Calendar scopes you need. CrewBot uses Calendar's self-mode MCP endpoint, with access limited by the scopes you grant; calendar changes follow CrewBot's approval controls.",
+    supportsOAuth: true,
+    googleWorkspaceOAuth: true,
+    supportsToken: false,
+    tokenLabel: "OAuth only",
+    placeholder: "Connect your Google account",
+    helpUrl: "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    helpLabel: "Set up Google Workspace MCP",
+    searchSupported: false,
+  },
+  google_drive: {
+    name: "Google Drive",
+    summary: "Find and read files in Google Drive, and manage accessible Drive items.",
+    permissions: "Connect your Google account through CrewBot's managed sign-in and choose the Drive scopes you need. CrewBot uses Drive's self-mode MCP endpoint; access follows the scopes and account permissions you grant.",
+    supportsOAuth: true,
+    googleWorkspaceOAuth: true,
+    supportsToken: false,
+    tokenLabel: "OAuth only",
+    placeholder: "Connect your Google account",
+    helpUrl: "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    helpLabel: "Set up Google Workspace MCP",
+    searchSupported: false,
+  },
+  google_docs: {
+    name: "Google Docs",
+    summary: "Read and update documents that your Google account can access.",
+    permissions: "Connect your Google account through CrewBot's managed sign-in and choose the Docs scopes you need. CrewBot uses the Docs self-mode MCP endpoint and requests access through Google scopes.",
+    supportsOAuth: true,
+    googleWorkspaceOAuth: true,
+    supportsToken: false,
+    tokenLabel: "OAuth only",
+    placeholder: "Connect your Google account",
+    helpUrl: "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    helpLabel: "Set up Google Workspace MCP",
+    searchSupported: false,
+  },
+  google_sheets: {
+    name: "Google Sheets",
+    summary: "Read spreadsheets and update cell values and sheet contents.",
+    permissions: "Connect your Google account through CrewBot's managed sign-in and choose the Sheets scopes you need. CrewBot uses the Sheets self-mode MCP endpoint; access follows the scopes and account permissions you grant.",
+    supportsOAuth: true,
+    googleWorkspaceOAuth: true,
+    supportsToken: false,
+    tokenLabel: "OAuth only",
+    placeholder: "Connect your Google account",
+    helpUrl: "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    helpLabel: "Set up Google Workspace MCP",
+    searchSupported: false,
+  },
+  google_slides: {
+    name: "Google Slides",
+    summary: "Read presentations and make updates to slides you can access.",
+    permissions: "Connect your Google account through CrewBot's managed sign-in and choose the Slides scopes you need. CrewBot uses the Slides self-mode MCP endpoint and limits access to granted scopes.",
+    supportsOAuth: true,
+    googleWorkspaceOAuth: true,
+    supportsToken: false,
+    tokenLabel: "OAuth only",
+    placeholder: "Connect your Google account",
+    helpUrl: "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    helpLabel: "Set up Google Workspace MCP",
+    searchSupported: false,
+  },
+  google_chat: {
+    name: "Google Chat",
+    summary: "Search conversations and messages, and work with spaces your account can access.",
+    permissions: "Connect your Google account through CrewBot's managed sign-in and choose the Google Chat scopes you need. CrewBot uses Chat's self-mode MCP endpoint; message access and changes follow your scopes and account permissions.",
+    supportsOAuth: true,
+    googleWorkspaceOAuth: true,
+    supportsToken: false,
+    tokenLabel: "OAuth only",
+    placeholder: "Connect your Google account",
+    helpUrl: "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    helpLabel: "Set up Google Workspace MCP",
+    searchSupported: false,
+  },
+  google_tasks: {
+    name: "Google Tasks",
+    summary: "Review and manage personal task lists with your Google account.",
+    permissions: "Connect your Google account through CrewBot's managed sign-in and choose the Tasks scopes you need. CrewBot uses Tasks' self-mode MCP endpoint, with access limited by your Google account and granted scopes.",
+    supportsOAuth: true,
+    googleWorkspaceOAuth: true,
+    supportsToken: false,
+    tokenLabel: "OAuth only",
+    placeholder: "Connect your Google account",
+    helpUrl: "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    helpLabel: "Set up Google Workspace MCP",
+    searchSupported: false,
+  },
+  google_people: {
+    name: "Google Contacts",
+    summary: "Look up your Google profile and search contacts or your organization directory.",
+    permissions: "Connect your Google account through CrewBot's managed sign-in and choose the Contacts scopes you need. Access is limited by the People API scopes you grant and your account permissions.",
+    supportsOAuth: true,
+    googleWorkspaceOAuth: true,
+    supportsToken: false,
+    tokenLabel: "OAuth only",
+    placeholder: "Connect your Google account",
+    helpUrl: "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    helpLabel: "Set up Google Workspace MCP",
+    searchSupported: false,
+  },
+  hubspot: {
+    name: "HubSpot",
+    summary: "Connect CRM records and sales activity through HubSpot's hosted MCP server.",
+    permissions: "Create a HubSpot MCP Auth App and enter its client ID and secret. CrewBot connects to HubSpot's official remote MCP server; access follows the HubSpot account and scopes you authorize. Review tool permissions before connecting.",
+    supportsOAuth: true,
+    oauthClientSetup: true,
+    supportsToken: false,
+    tokenLabel: "OAuth only",
+    placeholder: "Configure HubSpot OAuth first",
+    helpUrl: "https://developers.hubspot.com/docs/apps/developer-platform/build-apps/integrate-with-the-remote-hubspot-mcp-server",
+    helpLabel: "Set up HubSpot MCP",
+    searchSupported: false,
   },
 };
 
@@ -198,6 +329,16 @@ const EXTERNAL_INTEGRATION_ICON_TONES: Record<ExternalIntegrationName, string> =
   render: "bg-white text-neutral-950 dark:bg-neutral-100 dark:text-neutral-950",
   cloudflare: "bg-[#f48120] text-white",
   vercel: "bg-neutral-950 text-white dark:bg-white dark:text-neutral-950",
+  gmail: "bg-white text-[#4285f4] dark:bg-white",
+  google_calendar: "bg-white text-[#4285f4] dark:bg-white",
+  google_drive: "bg-white text-[#4285f4] dark:bg-white",
+  google_docs: "bg-white text-[#4285f4] dark:bg-white",
+  google_sheets: "bg-white text-[#188038] dark:bg-white",
+  google_slides: "bg-white text-[#fbbc04] dark:bg-white",
+  google_chat: "bg-white text-[#34a853] dark:bg-white",
+  google_tasks: "bg-white text-[#4285f4] dark:bg-white",
+  google_people: "bg-white text-[#4285f4] dark:bg-white",
+  hubspot: "bg-[#ff7a59] text-white",
 };
 
 function ExternalIntegrationIcon({ service, className = "size-11" }: { service: ExternalIntegrationName; className?: string }) {
@@ -222,6 +363,62 @@ function ExternalIntegrationMark({ service }: { service: ExternalIntegrationName
       {service === "render" && <><path fill="currentColor" d="M5 3h8.2c4.4 0 7 2.4 7 6.1 0 2.7-1.5 4.8-4.2 5.7L20.3 21h-5.5l-3.8-5.6H9.7V21H5V3Zm4.7 4v4.5h3.2c1.6 0 2.5-.8 2.5-2.3 0-1.4-.9-2.2-2.5-2.2H9.7Z" /></>}
       {service === "cloudflare" && <><path fill="currentColor" d="M7.2 18.3h10.5c2.4 0 4.3-1.7 4.3-4 0-2.1-1.7-3.8-3.9-4-.7-3.3-3.5-5.6-6.8-5.6-3.2 0-5.8 2.1-6.7 5.1C2.5 10 1 11.7 1 13.8c0 2.5 2.3 4.5 5.2 4.5h1Z" /></>}
       {service === "vercel" && <><path fill="currentColor" d="M12 2 23 21H1L12 2Z" /></>}
+      {service === "gmail" && <g>
+        <path fill="#EA4335" d="M3 5.9 12 12.6l9-6.7c.2-.1.3-.2.3-.2-.2-1.2-1.5-1.7-2.5-.9L12 10 5.2 4.8c-1-.8-2.3-.3-2.5.9.1 0 .2.1.3.2Z" />
+        <path fill="#4285F4" d="M3 6.1v12.2h3.4V8.7L3.2 6.2A1 1 0 0 0 3 6.1Z" />
+        <path fill="#34A853" d="M17.6 8.7v9.6H21V6.1a1 1 0 0 0-.2.1l-3.2 2.5Z" />
+        <path fill="#FBBC04" d="M6.4 8.7v9.6H12v-3.8l-5.6-4.2V8.7Z" />
+        <path fill="#C5221F" d="M12 14.5v3.8h5.6V8.7L12 12.9v1.6Z" />
+      </g>}
+      {service === "google_calendar" && <g>
+        <rect x="3" y="4" width="18" height="17" rx="3" fill="#fff" />
+        <path fill="#4285F4" d="M6 3h2v4H6zM16 3h2v4h-2z" />
+        <path fill="#EA4335" d="M3 8h18v2H3z" />
+        <path fill="#34A853" d="M3 18h18v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+        <path fill="#FBBC04" d="M19 4h2v15h-2z" />
+        <path fill="#4285F4" d="M3 10h2v9H3z" />
+        <text x="12" y="16.8" textAnchor="middle" fontSize="7.5" fontWeight="700" fill="#4285F4">31</text>
+      </g>}
+      {service === "google_drive" && <g>
+        <path fill="#00832D" d="M8.2 3h5.1l8.1 14h-5.1z" />
+        <path fill="#FFBA00" d="M8.2 3 2 13.8l2.6 4.5 6.2-10.8z" />
+        <path fill="#2684FC" d="M4.6 18.3h12.5l2.6-4.5H7.2z" />
+        <path fill="#00AC47" d="m13.3 3 8.1 14-2.6 4.5-8.1-14z" opacity=".92" />
+      </g>}
+      {service === "google_docs" && <g>
+        <path fill="#4285F4" d="M5 2h9l5 5v14a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z" />
+        <path fill="#A1C2FA" d="M14 2v4a1 1 0 0 0 1 1h4z" />
+        <path stroke="#fff" strokeWidth="1.4" strokeLinecap="round" d="M7 11h9M7 14h9M7 17h7" />
+      </g>}
+      {service === "google_sheets" && <g>
+        <path fill="#188038" d="M5 2h9l5 5v14a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z" />
+        <path fill="#81C995" d="M14 2v4a1 1 0 0 0 1 1h4z" />
+        <path stroke="#fff" strokeWidth="1.2" d="M7 10h9v8H7zM7 13h9M10 10v8M13 10v8" />
+      </g>}
+      {service === "google_slides" && <g>
+        <path fill="#F9AB00" d="M5 2h9l5 5v14a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z" />
+        <path fill="#FDE293" d="M14 2v4a1 1 0 0 0 1 1h4z" />
+        <rect x="6.5" y="10" width="10" height="7" rx=".7" fill="none" stroke="#fff" strokeWidth="1.3" />
+        <path stroke="#fff" strokeWidth="1.2" d="M11.5 17v2M9 19h5" />
+      </g>}
+      {service === "google_chat" && <g>
+        <path fill="#34A853" d="M3 5.5A2.5 2.5 0 0 1 5.5 3H18a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-6l-5.5 4v-4H5.5A2.5 2.5 0 0 1 3 14.5z" />
+        <path fill="#4285F4" d="M6 7h12v2H6zM6 11h8v2H6z" />
+        <path fill="#FBBC04" d="M18 3a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3V3Z" />
+        <path fill="#EA4335" d="M9.5 18H12l-5.5 4v-4z" />
+      </g>}
+      {service === "google_tasks" && <g>
+        <rect x="3" y="3" width="18" height="18" rx="5" fill="#4285F4" />
+        <path d="m7.2 12.2 3 3 6.8-7" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      </g>}
+      {service === "google_people" && <g>
+        <circle cx="12" cy="12" r="10" fill="#4285F4" />
+        <circle cx="12" cy="9" r="3.2" fill="#fff" />
+        <path fill="#fff" d="M5.8 19a6.2 6.2 0 0 1 12.4 0 9.7 9.7 0 0 1-12.4 0Z" />
+        <path fill="#34A853" d="M20.5 6.8a10 10 0 0 1 1.2 7.3l-3.1-1.2 1.9-6.1Z" />
+        <path fill="#FBBC04" d="M3.1 17.8a10 10 0 0 1-.9-5.7l3.2.7-2.3 5Z" />
+      </g>}
+      {service === "hubspot" && <><circle cx="7" cy="12" r="3.4" fill="currentColor"/><circle cx="17.7" cy="7" r="2.4" fill="currentColor"/><circle cx="17.4" cy="17.4" r="2.1" fill="currentColor"/><path d="M9.8 10.4 15.4 7.8M9.6 13.8l5.6 2.5M17.6 9.6v5.4" stroke="currentColor" strokeWidth="1.7" fill="none"/><circle cx="19.8" cy="3.8" r="1" fill="currentColor"/></>}
     </svg>
   );
 }
@@ -321,7 +518,7 @@ function IntegrationAccountCard({
   );
 }
 
-function ExternalIntegrationDetail({ service }: { service: ExternalIntegrationName }) {
+function ExternalIntegrationDetail({ service, onNavigate }: { service: ExternalIntegrationName; onNavigate: (path: string) => void }) {
   const definition = EXTERNAL_INTEGRATIONS[service];
   const [status, setStatus] = useState<ExternalIntegrationStatus | null>(null);
   const [oauthAccounts, setOauthAccounts] = useState<IntegrationOAuthAccount[]>([]);
@@ -363,17 +560,17 @@ function ExternalIntegrationDetail({ service }: { service: ExternalIntegrationNa
           setOauthAccountError("");
         } catch {
           setOauthAccounts([]);
-          setOauthAccountError("Loom could not load the linked account list. You can still connect another account.");
+          setOauthAccountError("CrewBot could not load the linked account list. You can still connect another account.");
         }
       } else {
         setOauthAccounts([]);
         setOauthAccountError("");
       }
-      if (definition.oauthClientSetup || definition.oauthMetadataSetup) {
+      if (definition.oauthClientSetup || definition.oauthMetadataSetup || definition.googleWorkspaceOAuth) {
         const clientConfig = await api.integrationOAuthClientConfig(service);
-        setOauthClientId(clientConfig.client_id);
+        setOauthClientId(clientConfig.client_id || "");
         setOauthMetadataUrl(clientConfig.client_metadata_url || "");
-        setOauthRedirectUri(clientConfig.redirect_uri);
+        setOauthRedirectUri(clientConfig.redirect_uri || "");
         setOauthClientConfigured(clientConfig.configured);
       } else {
         setOauthClientId("");
@@ -405,7 +602,7 @@ function ExternalIntegrationDetail({ service }: { service: ExternalIntegrationNa
   }, [service]);
 
   const connectWithOAuth = async (addAccount = false) => {
-    if (!definition.supportsOAuth || oauthBusy || busy || ((definition.oauthClientSetup || definition.oauthMetadataSetup) && !oauthClientConfigured)) return;
+    if (!definition.supportsOAuth || oauthBusy || busy || ((definition.oauthClientSetup || definition.oauthMetadataSetup || definition.googleWorkspaceOAuth) && !oauthClientConfigured)) return;
     const nativeWindow = isTauri();
     const browserWindow = nativeWindow ? null : window.open("about:blank", "_blank");
     let attemptId = "";
@@ -424,11 +621,11 @@ function ExternalIntegrationDetail({ service }: { service: ExternalIntegrationNa
       } else if (browserWindow) {
         browserWindow.location.href = attempt.url;
       } else {
-        throw new Error(`The browser blocked the sign-in window.${definition.supportsToken !== false ? " You can connect with an API token below." : " Allow pop-ups for Loom and try again."}`);
+        throw new Error(`The browser blocked the sign-in window.${definition.supportsToken !== false ? " You can connect with an API token below." : " Allow pop-ups for CrewBot and try again."}`);
       }
 
       setOauthNote(service === "linear" && addAccount
-        ? "Linear may reuse the current workspace session. Switch workspaces in Linear before continuing; Loom will reject a duplicate and keep existing links."
+        ? "Linear may reuse the current workspace session. Switch workspaces in Linear before continuing; CrewBot will reject a duplicate and keep existing links."
         : "Complete sign-in in your browser. This request expires automatically.");
       const deadline = Date.now() + attempt.timeout_seconds * 1000;
       while (!oauthCancelled.current && Date.now() < deadline) {
@@ -472,6 +669,10 @@ function ExternalIntegrationDetail({ service }: { service: ExternalIntegrationNa
       setShowLinearAddAccountGuide(true);
       return;
     }
+    if (definition.googleWorkspaceOAuth && !oauthClientConfigured) {
+      onNavigate("#/integrations");
+      return;
+    }
     if ((definition.oauthClientSetup || definition.oauthMetadataSetup) && !oauthClientConfigured) {
       const inputId = definition.oauthMetadataSetup
         ? `${service}-oauth-metadata-url`
@@ -507,14 +708,14 @@ function ExternalIntegrationDetail({ service }: { service: ExternalIntegrationNa
         definition.oauthMetadataSetup ? "" : oauthClientSecret,
         definition.oauthMetadataSetup ? oauthMetadataUrl.trim() : undefined,
       );
-      setOauthClientId(saved.client_id);
+      setOauthClientId(saved.client_id || "");
       setOauthMetadataUrl(saved.client_metadata_url || "");
-      setOauthRedirectUri(saved.redirect_uri);
+      setOauthRedirectUri(saved.redirect_uri || "");
       setOauthClientConfigured(saved.configured);
       setOauthClientSecret("");
       setOauthNote(definition.oauthMetadataSetup
-        ? "Client metadata URL saved. Loom is ready to link this account."
-        : "OAuth app saved. Loom is ready to link this account.");
+        ? "Client metadata URL saved. CrewBot is ready to link this account."
+        : "OAuth app saved. CrewBot is ready to link this account.");
     } catch (cause: any) {
       setError(cause.message || `Could not save the ${definition.name} OAuth app.`);
     } finally {
@@ -609,8 +810,10 @@ function ExternalIntegrationDetail({ service }: { service: ExternalIntegrationNa
               {oauthBusy ? <Loader2 className="animate-spin" /> : <ExternalLink />}
               {oauthBusy
                 ? `Waiting for ${definition.name}`
-                : (definition.oauthClientSetup || definition.oauthMetadataSetup) && !oauthClientConfigured
-                  ? `Set up ${definition.name} browser sign-in`
+                : definition.googleWorkspaceOAuth && !oauthClientConfigured
+                  ? "Set up Google Workspace sign-in"
+                  : (definition.oauthClientSetup || definition.oauthMetadataSetup) && !oauthClientConfigured
+                    ? `Set up ${definition.name} browser sign-in`
                   : hasOAuthAccount
                     ? `Connect another ${definition.name} account`
                     : `Connect with ${definition.name}`}
@@ -623,12 +826,12 @@ function ExternalIntegrationDetail({ service }: { service: ExternalIntegrationNa
             {!oauthBusy && oauthNote && <p className="text-xs text-muted-foreground">{oauthNote}</p>}
           </div>}
           {service === "render" && <div className="rounded-lg border border-border/60 bg-muted/20 p-3 text-xs text-muted-foreground" role="note">
-            Loom cannot start Render browser sign-in until Render approves a Loom OAuth client. Use a Render API key below; Loom stores it locally and sends it only to Render’s official MCP server.
+            CrewBot cannot start Render browser sign-in until Render approves a CrewBot OAuth client. Use a Render API key below; CrewBot stores it locally and sends it only to Render’s official MCP server.
           </div>}
           {definition.oauthMetadataSetup && <div className="space-y-3 rounded-xl border border-border/60 bg-muted/20 p-3">
             <div>
               <div className="text-sm font-medium">Vercel browser sign-in setup</div>
-              <p className="mt-1 text-xs text-muted-foreground">Vercel needs a public HTTPS Client ID Metadata Document hosted on a domain you control. Publish the JSON with Loom’s callback URL below, paste its URL here, and save it to enable browser sign-in. Loom stores only this public URL.</p>
+              <p className="mt-1 text-xs text-muted-foreground">Vercel needs a public HTTPS Client ID Metadata Document hosted on a domain you control. Publish the JSON with CrewBot’s callback URL below, paste its URL here, and save it to enable browser sign-in. CrewBot stores only this public URL.</p>
             </div>
             <div className="space-y-2">
               <label htmlFor={`${service}-oauth-metadata-url`} className="text-xs font-medium">Client ID Metadata Document URL</label>
@@ -648,7 +851,7 @@ function ExternalIntegrationDetail({ service }: { service: ExternalIntegrationNa
           {definition.oauthClientSetup && <div className="space-y-3 rounded-xl border border-border/60 bg-muted/20 p-3">
             <div>
               <div className="text-sm font-medium">OAuth app setup</div>
-              <p className="mt-1 text-xs text-muted-foreground">{definition.name} requires an app you register with the service. Loom stores these credentials in its owner-only local config and does not return the secret after saving.</p>
+              <p className="mt-1 text-xs text-muted-foreground">{definition.name} requires an app you register with the service. CrewBot stores these credentials in its owner-only local config and does not return the secret after saving.</p>
             </div>
             <div className="space-y-2">
               <label htmlFor={`${service}-oauth-client-id`} className="text-xs font-medium">OAuth client ID</label>
@@ -711,7 +914,7 @@ function ExternalIntegrationDetail({ service }: { service: ExternalIntegrationNa
                 <div className="space-y-2 rounded-lg border border-border/70 bg-muted/20 p-3 text-sm" role="status">
                   <p className="font-medium">Switch to the workspace you want to add</p>
                   <p className="text-xs text-muted-foreground">
-                    Linear may reuse the workspace from its current sign-in. Open Linear, switch to the target workspace, then continue here. Loom checks the returned workspace and discards duplicate attempts without changing existing links.
+                    Linear may reuse the workspace from its current sign-in. Open Linear, switch to the target workspace, then continue here. CrewBot checks the returned workspace and discards duplicate attempts without changing existing links.
                   </p>
                   <div className="flex flex-wrap items-center gap-2">
                     <a className="inline-flex items-center gap-1 text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground" href="https://linear.app" target="_blank" rel="noreferrer">
@@ -801,7 +1004,7 @@ function ExternalIntegrationDetail({ service }: { service: ExternalIntegrationNa
       {status?.connected && status.connection_method === "oauth" && (
         <Card size="sm">
           <CardContent className="pt-5 text-sm text-muted-foreground">
-            Loom Agents use {definition.name}’s official MCP tools with this account connection. Remote changes still ask for approval in chat.
+            CrewBot Agents use {definition.name}’s official MCP tools with this account connection. Remote changes still ask for approval in chat.
           </CardContent>
         </Card>
       )}
@@ -809,17 +1012,17 @@ function ExternalIntegrationDetail({ service }: { service: ExternalIntegrationNa
   );
 }
 
-const MEGATHREAD_AGENT_ID = "loom-megathread";
+const MEGATHREAD_AGENT_ID = "crewbot-megathread";
 const MEGATHREAD_REQUIRED_SKILLS = new Set(["mcp-integrations-tool-use", "browser-control"]);
 const MEGATHREAD_FALLBACK: Agent = {
   id: MEGATHREAD_AGENT_ID,
-  name: "Loom Assistant",
+  name: "CrewBot Assistant",
   provider_id: "",
   provider_name: "Not configured",
   model: "",
   system_prompt: "",
-  color: "#8869d8",
-  avatar_style: "megathread",
+  color: "#218da8",
+  avatar_style: "circle",
   show_reasoning: false,
   disabled_skill_ids: [],
   is_special: true,
@@ -1121,7 +1324,7 @@ function SkillDetailContent({
           )}
           {skill.id === "local-access" && (
             <p className="mb-4 rounded-lg border border-border/70 bg-muted/35 px-3 py-2.5 text-sm text-muted-foreground">
-              Enable this host capability per Agent. It allows file and command access with your desktop account’s permissions, starting from the conversation’s project folder. Loom Assistant enables it by default during setup and runs ordinary local work without per-call prompts in every approval mode; you can switch it off in Loom Assistant’s details. Other Agents follow their approval mode. Destructive, sensitive, and external side effects still require approval. Loom exposes only basic OS details, not desktop control. Headless mode does not offer local access.
+              Enable this host capability per Agent. It allows file and command access with your desktop account’s permissions, starting from the conversation’s project folder. CrewBot Assistant enables it by default during setup and runs ordinary local work without per-call prompts in every approval mode; you can switch it off in CrewBot Assistant’s details. Other Agents follow their approval mode. Destructive, sensitive, and external side effects still require approval. CrewBot exposes only basic OS details, not desktop control. Headless mode does not offer local access.
             </p>
           )}
           {agentsLoading ? (
@@ -1163,7 +1366,7 @@ function SkillDetailContent({
                             <div className="truncate text-sm font-medium">{agent.name}</div>
                             {required && (
                               <p className="mt-1 text-xs text-muted-foreground">
-                                Required for Loom Assistant’s safe tool use, so it cannot be turned off.
+                                Required for CrewBot Assistant’s safe tool use, so it cannot be turned off.
                               </p>
                             )}
                           </div>
@@ -1176,7 +1379,7 @@ function SkillDetailContent({
                             disabled={saving || required}
                             onCheckedChange={(checked) => void onToggleAvailability(agent, checked)}
                             aria-label={`Use ${skill.name} for ${agent.name}`}
-                            title={required ? "Required for Loom Assistant’s safe tool use" : undefined}
+                            title={required ? "Required for CrewBot Assistant’s safe tool use" : undefined}
                           />
                         </div>
                       );
@@ -1275,7 +1478,7 @@ function SkillDetailContent({
             <div className="rounded-lg border border-border px-3 py-2">
               <dt className="text-xs text-muted-foreground">Installed</dt>
               <dd className="mt-1 break-words text-sm">
-              {skill.built_in ? skill.customized ? "Local override saved" : "Included with Loom" : formatInstalledDate(skill.installed_at)}
+              {skill.built_in ? skill.customized ? "Local override saved" : "Included with CrewBot" : formatInstalledDate(skill.installed_at)}
               </dd>
             </div>
             <div className="rounded-lg border border-border px-3 py-2 sm:col-span-2">
@@ -1338,6 +1541,16 @@ export default function IntegrationsPage({
     render: { connected: false, account: null },
     cloudflare: { connected: false, account: null },
     vercel: { connected: false, account: null },
+    gmail: { connected: false, account: null },
+    google_calendar: { connected: false, account: null },
+    google_drive: { connected: false, account: null },
+    google_docs: { connected: false, account: null },
+    google_sheets: { connected: false, account: null },
+    google_slides: { connected: false, account: null },
+    google_chat: { connected: false, account: null },
+    google_tasks: { connected: false, account: null },
+    google_people: { connected: false, account: null },
+    hubspot: { connected: false, account: null },
   });
   const [repos, setRepos] = useState<GitHubRepo[]>([]);
   const [filter, setFilter] = useState("");
@@ -1378,7 +1591,7 @@ export default function IntegrationsPage({
   const specialAgentDetail = specialAgents.find((agent) => agent.id === specialAgentDetailId) || null;
   const specialAgentConfigured = agents.some((agent) => agent.id === specialAgentDetailId && agent.is_special);
   const githubDetailOpen = routeHash === "#/integrations/github";
-  const externalDetailMatch = routeHash.match(/^#\/integrations\/(notion|linear|slack|gitlab|jira|asana|todoist|render|cloudflare|vercel)$/);
+  const externalDetailMatch = routeHash.match(/^#\/integrations\/(notion|linear|slack|gitlab|jira|asana|todoist|render|cloudflare|vercel|gmail|google_calendar|google_drive|google_docs|google_sheets|google_slides|google_chat|google_tasks|google_people|hubspot)$/);
   const externalDetailService = externalDetailMatch?.[1] as ExternalIntegrationName | undefined;
   const detailOpen = githubDetailOpen || !!externalDetailService || !!skillDetailMatch || !!specialAgentDetailMatch;
   const detailBack = githubDetailOpen
@@ -1390,7 +1603,7 @@ export default function IntegrationsPage({
       : { label: "Special Agents", href: "#/integrations/agents" };
 
   useEffect(() => {
-    if (/^#\/integrations\/(notion|linear|slack|gitlab|jira|asana|todoist|render|cloudflare|vercel)$/.test(routeHash) || routeHash === "#/integrations/github") setActiveTab("integrations");
+    if (/^#\/integrations\/(notion|linear|slack|gitlab|jira|asana|todoist|render|cloudflare|vercel|gmail|google_calendar|google_drive|google_docs|google_sheets|google_slides|google_chat|google_tasks|google_people|hubspot)$/.test(routeHash) || routeHash === "#/integrations/github") setActiveTab("integrations");
     else if (routeHash === "#/integrations/agents" || routeHash.startsWith("#/integrations/agents/")) setActiveTab("agents");
     else if (routeHash === "#/integrations/skills" || routeHash.startsWith("#/integrations/skills/")) setActiveTab("skills");
     else if (routeHash === "#/integrations") setActiveTab("integrations");
@@ -1419,14 +1632,14 @@ export default function IntegrationsPage({
       : skillDetailMatch
         ? skillDetail?.name || "Skill details"
         : specialAgentDetailMatch
-          ? specialAgentDetail ? `${specialAgentDetail.name} settings` : "Loom Assistant settings"
+          ? specialAgentDetail ? `${specialAgentDetail.name} settings` : "CrewBot Assistant settings"
         : activeTab === "skills" ? "Skills" : activeTab === "agents" ? "Agents" : "Integrations";
     onPageTitleChange(title);
   }, [activeTab, externalDetailService, githubDetailOpen, routeHash, skillDetail?.name, specialAgentDetail?.name, onPageTitleChange]);
 
   const load = async () => {
     try {
-      const [next, oauth, notionStatus, linearStatus, slackStatus, gitlabStatus, jiraStatus, asanaStatus, todoistStatus, renderStatus, cloudflareStatus, vercelStatus] = await Promise.all([
+      const [next, oauth, notionStatus, linearStatus, slackStatus, gitlabStatus, jiraStatus, asanaStatus, todoistStatus, renderStatus, cloudflareStatus, vercelStatus, gmailStatus, googleCalendarStatus, googleDriveStatus, googleDocsStatus, googleSheetsStatus, googleSlidesStatus, googleChatStatus, googleTasksStatus, googlePeopleStatus, hubspotStatus] = await Promise.all([
         api.githubStatus(),
         api.githubOAuthStatus(),
         api.externalIntegrationStatus("notion"),
@@ -1439,6 +1652,16 @@ export default function IntegrationsPage({
         api.externalIntegrationStatus("render"),
         api.externalIntegrationStatus("cloudflare"),
         api.externalIntegrationStatus("vercel"),
+        api.externalIntegrationStatus("gmail"),
+        api.externalIntegrationStatus("google_calendar"),
+        api.externalIntegrationStatus("google_drive"),
+        api.externalIntegrationStatus("google_docs"),
+        api.externalIntegrationStatus("google_sheets"),
+        api.externalIntegrationStatus("google_slides"),
+        api.externalIntegrationStatus("google_chat"),
+        api.externalIntegrationStatus("google_tasks"),
+        api.externalIntegrationStatus("google_people"),
+        api.externalIntegrationStatus("hubspot"),
       ]);
       setStatus(next);
       setGitHubOAuthConfigured(oauth.configured);
@@ -1453,6 +1676,16 @@ export default function IntegrationsPage({
         render: renderStatus,
         cloudflare: cloudflareStatus,
         vercel: vercelStatus,
+        gmail: gmailStatus,
+        google_calendar: googleCalendarStatus,
+        google_drive: googleDriveStatus,
+        google_docs: googleDocsStatus,
+        google_sheets: googleSheetsStatus,
+        google_slides: googleSlidesStatus,
+        google_chat: googleChatStatus,
+        google_tasks: googleTasksStatus,
+        google_people: googlePeopleStatus,
+        hubspot: hubspotStatus,
       });
       if (next.connected) {
         const result = await api.githubRepositories();
@@ -1503,7 +1736,7 @@ export default function IntegrationsPage({
         agent,
       ]);
     } catch (e: any) {
-      setSpecialSetupError(e.message || "Could not set up Loom Assistant.");
+      setSpecialSetupError(e.message || "Could not set up CrewBot Assistant.");
     } finally {
       setSpecialSetupBusy(false);
     }
@@ -1520,7 +1753,7 @@ export default function IntegrationsPage({
         avatar_style: appearanceDraft.avatarStyle,
       });
       if (agent.id === MEGATHREAD_AGENT_ID) {
-        await emit("loom-megathread-appearance", {
+        await emit("crewbot-megathread-appearance", {
           color: appearanceDraft.color,
           avatar_style: appearanceDraft.avatarStyle,
         }).catch(() => {});
@@ -1545,7 +1778,7 @@ export default function IntegrationsPage({
         ? { ...candidate, supports_images: enabled }
         : candidate));
     } catch (reason: any) {
-      setSpecialSetupError(reason?.message || "Could not update Loom Assistant's image input setting.");
+      setSpecialSetupError(reason?.message || "Could not update CrewBot Assistant's image input setting.");
     } finally {
       setImageSupportBusy(false);
     }
@@ -1560,7 +1793,7 @@ export default function IntegrationsPage({
         ? { ...candidate, local_access_enabled: enabled }
         : candidate));
     } catch (reason: any) {
-      setSpecialSetupError(reason?.message || "Could not update Loom Assistant's Local Access setting.");
+      setSpecialSetupError(reason?.message || "Could not update CrewBot Assistant's Local Access setting.");
     } finally {
       setLocalAccessBusy(false);
     }
@@ -1690,6 +1923,8 @@ export default function IntegrationsPage({
   const connectedIntegrationsCount =
     Number(Boolean(status?.connected)) +
     Object.values(externalStatuses).filter((integration) => integration.connected).length;
+  const connectedBadge = (connected: boolean) =>
+    connected ? <Badge variant="secondary" className="shrink-0">Connected</Badge> : undefined;
   const githubIntegrationMatches =
     !integrationQuery ||
     "github development browse and search repositories available to your github account".includes(integrationQuery) ||
@@ -1704,7 +1939,17 @@ export default function IntegrationsPage({
   const renderIntegrationMatches = !integrationQuery || "render cloud hosting development deploy deployment services infrastructure".includes(integrationQuery);
   const cloudflareIntegrationMatches = !integrationQuery || "cloudflare cloud workers dns domains security infrastructure".includes(integrationQuery);
   const vercelIntegrationMatches = !integrationQuery || "vercel cloud hosting development deploy deployment projects infrastructure".includes(integrationQuery);
-  const anyIntegrationMatches = githubIntegrationMatches || notionIntegrationMatches || linearIntegrationMatches || slackIntegrationMatches || gitlabIntegrationMatches || jiraIntegrationMatches || asanaIntegrationMatches || todoistIntegrationMatches || renderIntegrationMatches || cloudflareIntegrationMatches || vercelIntegrationMatches;
+  const gmailIntegrationMatches = !integrationQuery || "gmail email inbox messages mail drafts google workspace".includes(integrationQuery);
+  const googleCalendarIntegrationMatches = !integrationQuery || "google calendar events schedule availability meetings".includes(integrationQuery);
+  const googleDriveIntegrationMatches = !integrationQuery || "google drive files storage documents folders".includes(integrationQuery);
+  const googleDocsIntegrationMatches = !integrationQuery || "google docs documents writing".includes(integrationQuery);
+  const googleSheetsIntegrationMatches = !integrationQuery || "google sheets spreadsheet cells data".includes(integrationQuery);
+  const googleSlidesIntegrationMatches = !integrationQuery || "google slides presentations decks".includes(integrationQuery);
+  const googleChatIntegrationMatches = !integrationQuery || "google chat communication conversations messages".includes(integrationQuery);
+  const googleTasksIntegrationMatches = !integrationQuery || "google tasks personal productivity to do".includes(integrationQuery);
+  const googlePeopleIntegrationMatches = !integrationQuery || "google contacts people directory address book".includes(integrationQuery);
+  const hubspotIntegrationMatches = !integrationQuery || "hubspot crm sales contacts companies deals".includes(integrationQuery);
+  const anyIntegrationMatches = githubIntegrationMatches || notionIntegrationMatches || linearIntegrationMatches || slackIntegrationMatches || gitlabIntegrationMatches || jiraIntegrationMatches || asanaIntegrationMatches || todoistIntegrationMatches || renderIntegrationMatches || cloudflareIntegrationMatches || vercelIntegrationMatches || gmailIntegrationMatches || googleCalendarIntegrationMatches || googleDriveIntegrationMatches || googleDocsIntegrationMatches || googleSheetsIntegrationMatches || googleSlidesIntegrationMatches || googleChatIntegrationMatches || googleTasksIntegrationMatches || googlePeopleIntegrationMatches || hubspotIntegrationMatches;
   const connectWithToken = async () => {
     const token = accessToken.trim();
     if (!token || busy) return;
@@ -1858,49 +2103,51 @@ export default function IntegrationsPage({
         </ToolbarActions>
       )}
 
-      <div className="loom-workspace-tabs" role="tablist" aria-label="Integrations">
-        <button
-          type="button"
-          role="tab"
-          id="integrations-tab"
-          aria-selected={activeTab === "integrations"}
-          aria-controls="integrations-panel"
-          onClick={() => {
-            setActiveTab("integrations");
-            onNavigate("#/integrations");
-          }}
-          className={`loom-workspace-tab ${activeTab === "integrations" ? "is-selected" : ""}`}
-        >
-          Integrations
-        </button>
-        <button
-          type="button"
-          role="tab"
-          id="skills-tab"
-          aria-selected={activeTab === "skills"}
-          aria-controls="skills-panel"
-          onClick={() => {
-            setActiveTab("skills");
-            onNavigate("#/integrations/skills");
-          }}
-          className={`loom-workspace-tab ${activeTab === "skills" ? "is-selected" : ""}`}
-        >
-          Skills
-        </button>
-        <button
-          type="button"
-          role="tab"
-          id="special-agents-tab"
-          aria-selected={activeTab === "agents"}
-          aria-controls="special-agents-panel"
-          onClick={() => {
-            setActiveTab("agents");
-            onNavigate("#/integrations/agents");
-          }}
-          className={`loom-workspace-tab ${activeTab === "agents" ? "is-selected" : ""}`}
-        >
-          Agents
-        </button>
+      <div className="crewbot-workspace-tabs-wrap">
+        <div className="crewbot-workspace-tabs" role="tablist" aria-label="Integrations">
+          <button
+            type="button"
+            role="tab"
+            id="integrations-tab"
+            aria-selected={activeTab === "integrations"}
+            aria-controls="integrations-panel"
+            onClick={() => {
+              setActiveTab("integrations");
+              onNavigate("#/integrations");
+            }}
+            className={`crewbot-workspace-tab ${activeTab === "integrations" ? "is-selected" : ""}`}
+          >
+            Integrations
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="skills-tab"
+            aria-selected={activeTab === "skills"}
+            aria-controls="skills-panel"
+            onClick={() => {
+              setActiveTab("skills");
+              onNavigate("#/integrations/skills");
+            }}
+            className={`crewbot-workspace-tab ${activeTab === "skills" ? "is-selected" : ""}`}
+          >
+            Skills
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="special-agents-tab"
+            aria-selected={activeTab === "agents"}
+            aria-controls="special-agents-panel"
+            onClick={() => {
+              setActiveTab("agents");
+              onNavigate("#/integrations/agents");
+            }}
+            className={`crewbot-workspace-tab ${activeTab === "agents" ? "is-selected" : ""}`}
+          >
+            Agents
+          </button>
+        </div>
       </div>
 
       <div
@@ -1920,12 +2167,12 @@ export default function IntegrationsPage({
             </div>
           </div>
 
-          <InputGroup className="h-12 max-w-[560px] rounded-full">
-            <InputGroupAddon className="h-12 w-[52px] shrink-0 !ml-0 !mr-0 !p-0 justify-center">
+          <InputGroup className="!h-[40px] !min-h-[40px] max-w-[560px] rounded-full">
+            <InputGroupAddon className="!h-[40px] w-[52px] shrink-0 !ml-0 !mr-0 !p-0 justify-center">
               <Search className="size-4" />
             </InputGroupAddon>
             <InputGroupInput
-              className="h-12 min-w-0 !pl-1 pr-4 text-sm"
+              className="!h-[40px] min-w-0 !pl-1 pr-4 text-sm"
               value={filter}
               onChange={(event) => setFilter(event.target.value)}
               placeholder="Search integrations and repositories"
@@ -1946,6 +2193,7 @@ export default function IntegrationsPage({
                   description="Inspect repositories and pull requests, then make approved changes."
                   icon={<GitHubLogo className="size-5 text-white dark:text-neutral-900" />}
                   iconClassName="bg-neutral-900 dark:bg-neutral-100"
+                  badges={connectedBadge(Boolean(status?.connected))}
                   variant="ghost"
                   onOpen={() => onNavigate("#/integrations/github")}
                   ariaLabel="Open GitHub integration details"
@@ -1969,6 +2217,7 @@ export default function IntegrationsPage({
                   description={EXTERNAL_INTEGRATIONS.linear.summary}
                   icon={<ExternalIntegrationIcon service="linear" className="size-10" />}
                   iconClassName="bg-transparent"
+                  badges={connectedBadge(externalStatuses.linear.connected)}
                   variant="ghost"
                   onOpen={() => onNavigate("#/integrations/linear")}
                   ariaLabel="Open Linear integration details"
@@ -1980,6 +2229,7 @@ export default function IntegrationsPage({
                   description={EXTERNAL_INTEGRATIONS.gitlab.summary}
                   icon={<ExternalIntegrationIcon service="gitlab" className="size-10" />}
                   iconClassName="bg-transparent"
+                  badges={connectedBadge(externalStatuses.gitlab.connected)}
                   variant="ghost"
                   onOpen={() => onNavigate("#/integrations/gitlab")}
                   ariaLabel="Open GitLab integration details"
@@ -1991,6 +2241,7 @@ export default function IntegrationsPage({
                   description={EXTERNAL_INTEGRATIONS.jira.summary}
                   icon={<ExternalIntegrationIcon service="jira" className="size-10" />}
                   iconClassName="bg-transparent"
+                  badges={connectedBadge(externalStatuses.jira.connected)}
                   variant="ghost"
                   onOpen={() => onNavigate("#/integrations/jira")}
                   ariaLabel="Open Jira integration details"
@@ -2002,6 +2253,7 @@ export default function IntegrationsPage({
                   description={EXTERNAL_INTEGRATIONS.render.summary}
                   icon={<ExternalIntegrationIcon service="render" className="size-10" />}
                   iconClassName="bg-transparent"
+                  badges={connectedBadge(externalStatuses.render.connected)}
                   variant="ghost"
                   onOpen={() => onNavigate("#/integrations/render")}
                   ariaLabel="Open Render integration details"
@@ -2013,6 +2265,7 @@ export default function IntegrationsPage({
                   description={EXTERNAL_INTEGRATIONS.vercel.summary}
                   icon={<ExternalIntegrationIcon service="vercel" className="size-10" />}
                   iconClassName="bg-transparent"
+                  badges={connectedBadge(externalStatuses.vercel.connected)}
                   variant="ghost"
                   onOpen={() => onNavigate("#/integrations/vercel")}
                   ariaLabel="Open Vercel integration details"
@@ -2030,6 +2283,7 @@ export default function IntegrationsPage({
                   description={EXTERNAL_INTEGRATIONS.asana.summary}
                   icon={<ExternalIntegrationIcon service="asana" className="size-10" />}
                   iconClassName="bg-transparent"
+                  badges={connectedBadge(externalStatuses.asana.connected)}
                   variant="ghost"
                   onOpen={() => onNavigate("#/integrations/asana")}
                   ariaLabel="Open Asana integration details"
@@ -2041,9 +2295,22 @@ export default function IntegrationsPage({
                   description={EXTERNAL_INTEGRATIONS.todoist.summary}
                   icon={<ExternalIntegrationIcon service="todoist" className="size-10" />}
                   iconClassName="bg-transparent"
+                  badges={connectedBadge(externalStatuses.todoist.connected)}
                   variant="ghost"
                   onOpen={() => onNavigate("#/integrations/todoist")}
                   ariaLabel="Open Todoist integration details"
+                />
+              )}
+              {googleTasksIntegrationMatches && (
+                <DirectoryItemCard
+                  title={EXTERNAL_INTEGRATIONS.google_tasks.name}
+                  description={EXTERNAL_INTEGRATIONS.google_tasks.summary}
+                  icon={<ExternalIntegrationIcon service="google_tasks" className="size-10" />}
+                  iconClassName="bg-transparent"
+                  badges={connectedBadge(externalStatuses.google_tasks.connected)}
+                  variant="ghost"
+                  onOpen={() => onNavigate("#/integrations/google_tasks")}
+                  ariaLabel="Open Google Tasks integration details"
                 />
               )}
             </div>
@@ -2058,6 +2325,7 @@ export default function IntegrationsPage({
                   description={EXTERNAL_INTEGRATIONS.notion.summary}
                   icon={<ExternalIntegrationIcon service="notion" className="size-10" />}
                   iconClassName="bg-transparent"
+                  badges={connectedBadge(externalStatuses.notion.connected)}
                   variant="ghost"
                   onOpen={() => onNavigate("#/integrations/notion")}
                   ariaLabel="Open Notion integration details"
@@ -2069,9 +2337,130 @@ export default function IntegrationsPage({
                   description={EXTERNAL_INTEGRATIONS.slack.summary}
                   icon={<ExternalIntegrationIcon service="slack" className="size-10" />}
                   iconClassName="bg-transparent"
+                  badges={connectedBadge(externalStatuses.slack.connected)}
                   variant="ghost"
                   onOpen={() => onNavigate("#/integrations/slack")}
                   ariaLabel="Open Slack integration details"
+                />
+              )}
+              {googleChatIntegrationMatches && (
+                <DirectoryItemCard
+                  title={EXTERNAL_INTEGRATIONS.google_chat.name}
+                  description={EXTERNAL_INTEGRATIONS.google_chat.summary}
+                  icon={<ExternalIntegrationIcon service="google_chat" className="size-10" />}
+                  iconClassName="bg-transparent"
+                  badges={connectedBadge(externalStatuses.google_chat.connected)}
+                  variant="ghost"
+                  onOpen={() => onNavigate("#/integrations/google_chat")}
+                  ariaLabel="Open Google Chat integration details"
+                />
+              )}
+              {gmailIntegrationMatches && (
+                <DirectoryItemCard
+                  title={EXTERNAL_INTEGRATIONS.gmail.name}
+                  description={EXTERNAL_INTEGRATIONS.gmail.summary}
+                  icon={<ExternalIntegrationIcon service="gmail" className="size-10" />}
+                  iconClassName="bg-transparent"
+                  badges={connectedBadge(externalStatuses.gmail.connected)}
+                  variant="ghost"
+                  onOpen={() => onNavigate("#/integrations/gmail")}
+                  ariaLabel="Open Gmail integration details"
+                />
+              )}
+              {googleCalendarIntegrationMatches && (
+                <DirectoryItemCard
+                  title={EXTERNAL_INTEGRATIONS.google_calendar.name}
+                  description={EXTERNAL_INTEGRATIONS.google_calendar.summary}
+                  icon={<ExternalIntegrationIcon service="google_calendar" className="size-10" />}
+                  iconClassName="bg-transparent"
+                  badges={connectedBadge(externalStatuses.google_calendar.connected)}
+                  variant="ghost"
+                  onOpen={() => onNavigate("#/integrations/google_calendar")}
+                  ariaLabel="Open Google Calendar integration details"
+                />
+              )}
+            </div>
+          </section>
+
+          <section className="space-y-3" aria-label="Files and documents integrations">
+            <h2 className="text-lg font-medium">Files & documents</h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {googleDriveIntegrationMatches && (
+                <DirectoryItemCard
+                  title={EXTERNAL_INTEGRATIONS.google_drive.name}
+                  description={EXTERNAL_INTEGRATIONS.google_drive.summary}
+                  icon={<ExternalIntegrationIcon service="google_drive" className="size-10" />}
+                  iconClassName="bg-transparent"
+                  badges={connectedBadge(externalStatuses.google_drive.connected)}
+                  variant="ghost"
+                  onOpen={() => onNavigate("#/integrations/google_drive")}
+                  ariaLabel="Open Google Drive integration details"
+                />
+              )}
+              {googleDocsIntegrationMatches && (
+                <DirectoryItemCard
+                  title={EXTERNAL_INTEGRATIONS.google_docs.name}
+                  description={EXTERNAL_INTEGRATIONS.google_docs.summary}
+                  icon={<ExternalIntegrationIcon service="google_docs" className="size-10" />}
+                  iconClassName="bg-transparent"
+                  badges={connectedBadge(externalStatuses.google_docs.connected)}
+                  variant="ghost"
+                  onOpen={() => onNavigate("#/integrations/google_docs")}
+                  ariaLabel="Open Google Docs integration details"
+                />
+              )}
+              {googleSheetsIntegrationMatches && (
+                <DirectoryItemCard
+                  title={EXTERNAL_INTEGRATIONS.google_sheets.name}
+                  description={EXTERNAL_INTEGRATIONS.google_sheets.summary}
+                  icon={<ExternalIntegrationIcon service="google_sheets" className="size-10" />}
+                  iconClassName="bg-transparent"
+                  badges={connectedBadge(externalStatuses.google_sheets.connected)}
+                  variant="ghost"
+                  onOpen={() => onNavigate("#/integrations/google_sheets")}
+                  ariaLabel="Open Google Sheets integration details"
+                />
+              )}
+              {googleSlidesIntegrationMatches && (
+                <DirectoryItemCard
+                  title={EXTERNAL_INTEGRATIONS.google_slides.name}
+                  description={EXTERNAL_INTEGRATIONS.google_slides.summary}
+                  icon={<ExternalIntegrationIcon service="google_slides" className="size-10" />}
+                  iconClassName="bg-transparent"
+                  badges={connectedBadge(externalStatuses.google_slides.connected)}
+                  variant="ghost"
+                  onOpen={() => onNavigate("#/integrations/google_slides")}
+                  ariaLabel="Open Google Slides integration details"
+                />
+              )}
+            </div>
+          </section>
+
+          <section className="space-y-3" aria-label="Contacts and CRM integrations">
+            <h2 className="text-lg font-medium">Contacts & CRM</h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {googlePeopleIntegrationMatches && (
+                <DirectoryItemCard
+                  title={EXTERNAL_INTEGRATIONS.google_people.name}
+                  description={EXTERNAL_INTEGRATIONS.google_people.summary}
+                  icon={<ExternalIntegrationIcon service="google_people" className="size-10" />}
+                  iconClassName="bg-transparent"
+                  badges={connectedBadge(externalStatuses.google_people.connected)}
+                  variant="ghost"
+                  onOpen={() => onNavigate("#/integrations/google_people")}
+                  ariaLabel="Open Google Contacts integration details"
+                />
+              )}
+              {hubspotIntegrationMatches && (
+                <DirectoryItemCard
+                  title={EXTERNAL_INTEGRATIONS.hubspot.name}
+                  description={EXTERNAL_INTEGRATIONS.hubspot.summary}
+                  icon={<ExternalIntegrationIcon service="hubspot" className="size-10" />}
+                  iconClassName="bg-transparent"
+                  badges={connectedBadge(externalStatuses.hubspot.connected)}
+                  variant="ghost"
+                  onOpen={() => onNavigate("#/integrations/hubspot")}
+                  ariaLabel="Open HubSpot integration details"
                 />
               )}
             </div>
@@ -2086,6 +2475,7 @@ export default function IntegrationsPage({
                   description={EXTERNAL_INTEGRATIONS.cloudflare.summary}
                   icon={<ExternalIntegrationIcon service="cloudflare" className="size-10" />}
                   iconClassName="bg-transparent"
+                  badges={connectedBadge(externalStatuses.cloudflare.connected)}
                   variant="ghost"
                   onOpen={() => onNavigate("#/integrations/cloudflare")}
                   ariaLabel="Open Cloudflare integration details"
@@ -2099,7 +2489,7 @@ export default function IntegrationsPage({
               <EmptyHeader>
                 <EmptyMedia variant="icon"><Search /></EmptyMedia>
                 <EmptyTitle>No integrations match that search</EmptyTitle>
-                <EmptyDescription>Try GitHub, GitLab, Jira, Asana, Todoist, Notion, Linear, Slack, Render, Cloudflare, Vercel, or a repository name.</EmptyDescription>
+                <EmptyDescription>Try a service or category such as email, calendar, files, documents, tasks, contacts, CRM, development, or cloud.</EmptyDescription>
               </EmptyHeader>
             </Empty>
           )}
@@ -2222,14 +2612,14 @@ export default function IntegrationsPage({
             <div>
               <h1 className="text-2xl font-semibold tracking-tight">Agents</h1>
               <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-                Browse Agents prepared for Loom features and integrations. Your personal Agents stay under Providers &amp; Agents.
+                Browse Agents prepared for CrewBot features and integrations. Your personal Agents stay under Providers &amp; Agents.
               </p>
             </div>
           </header>
           <section className="space-y-3" aria-labelledby="custom-agents-heading">
             <div>
               <h2 id="custom-agents-heading" className="text-lg font-medium">Custom Agents</h2>
-              <p className="mt-1 text-sm text-muted-foreground">Preconfigured Agents from Loom and integrations will appear here.</p>
+              <p className="mt-1 text-sm text-muted-foreground">Preconfigured Agents from CrewBot and integrations will appear here.</p>
             </div>
             <Empty className="border border-border">
               <EmptyHeader>
@@ -2243,7 +2633,7 @@ export default function IntegrationsPage({
           <section className="space-y-3" aria-labelledby="special-agents-heading">
             <div>
               <h2 id="special-agents-heading" className="text-lg font-medium">Special Agents</h2>
-              <p className="mt-1 text-sm text-muted-foreground">Focused Agents included with Loom features.</p>
+              <p className="mt-1 text-sm text-muted-foreground">Focused Agents included with CrewBot features.</p>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               {specialAgents.map((agent) => {
@@ -2277,14 +2667,14 @@ export default function IntegrationsPage({
                   <div>
                     <h2 className="text-2xl font-semibold">GitHub integration</h2>
                     <p className="mt-2 text-sm text-muted-foreground">
-                      Connect an account so Loom Agents can inspect repositories, branches, files, and pull requests, create branches, commit file changes, open pull requests, and merge them after you approve each remote change.
+                      Connect an account so CrewBot Agents can inspect repositories, branches, files, and pull requests, create branches, commit file changes, open pull requests, and merge them after you approve each remote change.
                     </p>
                   </div>
                   <Card size="sm">
                     <CardHeader>
                       <CardTitle>Permissions</CardTitle>
                       <CardDescription>
-                        Account linking uses the access you approve in GitHub. For a fine-grained token, select only the repositories Loom should reach. Metadata: read allows repository discovery; Contents: read and write and Pull requests: read and write allow the corresponding provider MCP tools. Loom asks you to approve every remote change before it runs.
+                        Account linking uses the access you approve in GitHub. For a fine-grained token, select only the repositories CrewBot should reach. Metadata: read allows repository discovery; Contents: read and write and Pull requests: read and write allow the corresponding provider MCP tools. CrewBot asks you to approve every remote change before it runs.
                       </CardDescription>
                     </CardHeader>
                   </Card>
@@ -2306,7 +2696,7 @@ export default function IntegrationsPage({
                     <Card size="sm">
                       <CardHeader>
                         <CardTitle>Changes require approval</CardTitle>
-                        <CardDescription>Loom can create branches, commit file changes, open pull requests, and merge. You approve each remote change before it runs.</CardDescription>
+                        <CardDescription>CrewBot can create branches, commit file changes, open pull requests, and merge. You approve each remote change before it runs.</CardDescription>
                       </CardHeader>
                     </Card>
                   </div>
@@ -2316,7 +2706,7 @@ export default function IntegrationsPage({
                       <CardDescription>
                         {status?.connection_method === "oauth"
                           ? `Connected as ${status.login || "your GitHub account"}. You can renew the account link here.`
-                          : "Authorize Loom in GitHub with a one-time device code. This works without entering an API key."}
+                          : "Authorize CrewBot in GitHub with a one-time device code. This works without entering an API key."}
                       </CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-3">
@@ -2434,7 +2824,7 @@ export default function IntegrationsPage({
                   )}
                 </>
               ) : externalDetailService ? (
-                <ExternalIntegrationDetail service={externalDetailService} />
+                <ExternalIntegrationDetail service={externalDetailService} onNavigate={onNavigate} />
               ) : specialAgentDetailMatch ? (
                 specialAgentDetail ? (
                   <div className="space-y-5">
@@ -2464,7 +2854,7 @@ export default function IntegrationsPage({
                             className="shrink-0"
                             onClick={onToggleMegathreadPet}
                             disabled={!desktop}
-                            title={!desktop ? "Loom Assistant is available in the Loom desktop app" : undefined}
+                            title={!desktop ? "CrewBot Assistant is available in the CrewBot desktop app" : undefined}
                           >
                             <Monitor /> {megathreadPetOpen ? "Hide from screen" : "Show on screen"}
                           </Button>
@@ -2481,13 +2871,13 @@ export default function IntegrationsPage({
                         <CardHeader>
                           <CardTitle>Set up {specialAgentDetail.name}</CardTitle>
                           <CardDescription>
-                            Loom Assistant uses a configured provider and model for its replies. Set it up once, then adjust its appearance and review its details here.
+                            CrewBot Assistant uses a configured provider and model for its replies. Set it up once, then adjust its appearance and review its details here.
                           </CardDescription>
                         </CardHeader>
                         <CardContent>
                           <Button onClick={() => void setupSpecialAgent()} disabled={specialSetupBusy}>
                             {specialSetupBusy ? <Loader2 className="animate-spin" /> : <Sparkles />}
-                            {specialSetupBusy ? "Setting up…" : "Set up Loom Assistant"}
+                            {specialSetupBusy ? "Setting up…" : "Set up CrewBot Assistant"}
                           </Button>
                         </CardContent>
                       </Card>
@@ -2498,7 +2888,7 @@ export default function IntegrationsPage({
                             <CardHeader>
                               <CardTitle className="flex items-center gap-2"><Monitor /> What it does</CardTitle>
                               <CardDescription>
-                              Start a local screen session to share the latest changed frame. With desktop control enabled, Loom Assistant uses your normal cursor to click, double-click, drag, scroll, type, and press shortcuts in apps. Navigation and editing use the session grant; sensitive actions ask first. It does not read the OS accessibility tree or capture audio.
+                              Start a local screen session to share the latest changed frame. With desktop control enabled, CrewBot Assistant uses your normal cursor to click, double-click, drag, scroll, type, and press shortcuts in apps. Navigation and editing use the session grant; sensitive actions ask first. It does not read the OS accessibility tree or capture audio.
                               </CardDescription>
                             </CardHeader>
                           </Card>
@@ -2514,7 +2904,7 @@ export default function IntegrationsPage({
                             <CardHeader>
                               <CardTitle className="flex items-center gap-2"><ShieldCheck /> Tools and safety</CardTitle>
                               <CardDescription>
-                                Screen control requires an active session grant. Local Access is a separate host-shell grant, enabled by default for Loom Assistant and switchable in its details; commands run as your signed-in account. Loom still asks before destructive or sensitive operations.
+                                Screen control requires an active session grant. Local Access is a separate host-shell grant, enabled by default for CrewBot Assistant and switchable in its details; commands run as your signed-in account. CrewBot still asks before destructive or sensitive operations.
                               </CardDescription>
                             </CardHeader>
                           </Card>
@@ -2522,7 +2912,7 @@ export default function IntegrationsPage({
                             <CardHeader>
                               <CardTitle className="flex items-center gap-2"><Palette /> Profile and history</CardTitle>
                               <CardDescription>
-                                Loom Assistant keeps a separate profile and local conversation history. Its provider and model are shown above.
+                                CrewBot Assistant keeps a separate profile and local conversation history. Its provider and model are shown above.
                               </CardDescription>
                             </CardHeader>
                           </Card>
@@ -2534,11 +2924,11 @@ export default function IntegrationsPage({
                               <div className="min-w-0 space-y-1">
                                 <h3 className="text-sm font-medium">Screen image input</h3>
                                 <p className="text-xs leading-relaxed text-muted-foreground">
-                                  Enable only if Loom Assistant’s configured model accepts images. Loom uses that provider and model; screen sessions do not use a separate vendor.
+                                  Enable only if CrewBot Assistant’s configured model accepts images. CrewBot uses that provider and model; screen sessions do not use a separate vendor.
                                 </p>
                               </div>
                               <Switch
-                                aria-label="Allow Loom Assistant's configured model to receive screen images"
+                                aria-label="Allow CrewBot Assistant's configured model to receive screen images"
                                 checked={specialAgentDetail.supports_images === true}
                                 disabled={imageSupportBusy || !specialAgentConfigured}
                                 onCheckedChange={(enabled) => void updateMegathreadImageSupport(specialAgentDetail, enabled)}
@@ -2553,11 +2943,11 @@ export default function IntegrationsPage({
                               <div className="min-w-0 space-y-1">
                                 <h3 className="text-sm font-medium">Local Access (host shell)</h3>
                                 <p className="text-xs leading-relaxed text-muted-foreground">
-                                  Allows Loom Assistant to run commands and read or write files with your desktop account’s permissions. It is enabled by default and can be turned off here. Ordinary local work runs without per-call prompts; destructive, sensitive, and external side effects still ask. Managed processes stop when Loom closes.
+                                  Allows CrewBot Assistant to run commands and read or write files with your desktop account’s permissions. It is enabled by default and can be turned off here. Ordinary local work runs without per-call prompts; destructive, sensitive, and external side effects still ask. Managed processes stop when CrewBot closes.
                                 </p>
                               </div>
                               <Switch
-                                aria-label="Allow Loom Assistant Local Access to run commands and access files"
+                                aria-label="Allow CrewBot Assistant Local Access to run commands and access files"
                                 checked={specialAgentDetail.local_access_enabled === true}
                                 disabled={localAccessBusy || !specialAgentConfigured || !desktop}
                                 onCheckedChange={(enabled) => void updateMegathreadLocalAccess(specialAgentDetail, enabled)}
@@ -2569,7 +2959,7 @@ export default function IntegrationsPage({
                         <Card>
                           <CardHeader>
                             <CardTitle>Customize its appearance</CardTitle>
-                            <CardDescription>Choose an avatar color and style. The preview updates immediately; save to use it throughout Loom, including Loom Assistant.</CardDescription>
+                          <CardDescription>Choose a face color and shape. The preview updates immediately; save to use it throughout CrewBot, including CrewBot Assistant.</CardDescription>
                           </CardHeader>
                           <CardContent className="space-y-4">
                             {appearanceDraft && (
@@ -2577,7 +2967,6 @@ export default function IntegrationsPage({
                                 name={specialAgentDetail.name}
                                 color={appearanceDraft.color}
                                 avatarStyle={appearanceDraft.avatarStyle}
-                                includeMegathreadStyle={specialAgentDetail.id === MEGATHREAD_AGENT_ID}
                                 onColorChange={(color) => {
                                   setAppearanceDraft((current) => current ? { ...current, color } : current);
                                   setAppearanceSaved(false);
@@ -2591,7 +2980,7 @@ export default function IntegrationsPage({
                             {appearanceError && <Alert variant="destructive"><AlertDescription>{appearanceError}</AlertDescription></Alert>}
                             <div className="flex flex-wrap items-center justify-end gap-3">
                               <span className="mr-auto text-sm text-muted-foreground" role="status" aria-live="polite">
-                                {appearanceSaved ? "Appearance saved." : "Changes are saved to the Loom Assistant profile."}
+                                {appearanceSaved ? "Appearance saved." : "Changes are saved to the CrewBot Assistant profile."}
                               </span>
                               <Button
                                 onClick={() => void saveSpecialAgentAppearance(specialAgentDetail)}
@@ -2611,7 +3000,7 @@ export default function IntegrationsPage({
                   </div>
                 ) : (
                   <div className="rounded-lg border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
-                    These Loom Assistant settings are no longer available.
+                    These CrewBot Assistant settings are no longer available.
                   </div>
                 )
               ) : skillsLoading ? (

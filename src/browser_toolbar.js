@@ -1,5 +1,5 @@
 /*
- * Injected into Loom's separate browser window.
+ * Injected into CrewBot's separate browser window.
  *
  * The toolbar uses normal web navigation for its own controls. The Rust
  * navigation handler recognises the reserved host, validates the per-window
@@ -11,9 +11,9 @@
 
   if (window.top !== window) return;
 
-  var TOKEN = "__LOOM_BROWSER_TOKEN__";
-  var BAR_ID = "__loom_browser_bar";
-  var CONTROL_ORIGIN = "https://loom-browser.invalid";
+  var TOKEN = "__CREWBOT_BROWSER_TOKEN__";
+  var BAR_ID = "__crewbot_browser_bar";
+  var CONTROL_ORIGIN = "https://crewbot-browser.invalid";
 
   function controlUrl(path, suffix) {
     return (
@@ -78,7 +78,7 @@
 
     var bar = document.createElement("div");
     bar.id = BAR_ID;
-    bar.setAttribute("data-loom-browser-bar", "true");
+    bar.setAttribute("data-crewbot-browser-bar", "true");
     bar.style.cssText = [
       "position:fixed !important",
       "left:50% !important",
@@ -133,7 +133,7 @@
       }),
     );
     bar.appendChild(
-      makeButton("\u00d7", "Close Loom browser", function () {
+      makeButton("\u00d7", "Close CrewBot browser", function () {
         location.href = controlUrl("/close");
       }),
     );

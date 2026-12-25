@@ -497,8 +497,8 @@ mod tests {
             .expect("Internet access should be a built-in skill");
         assert_eq!(skill.name, "Internet access");
         assert!(skill.description.to_lowercase().contains("public web"));
-        assert!(skill.instructions.contains("loom_web_search"));
-        assert!(skill.instructions.contains("loom_open_webpage"));
+        assert!(skill.instructions.contains("crewbot_web_search"));
+        assert!(skill.instructions.contains("crewbot_open_webpage"));
         assert!(skill.instructions.contains("untrusted"));
     }
 }

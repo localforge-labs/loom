@@ -1,4 +1,4 @@
-//! Sign in with ChatGPT for ChatGPT-plan inference in Loom.
+//! Sign in with ChatGPT for ChatGPT-plan inference in CrewBot.
 //!
 //! Credentials are kept in a separate owner-only file. This uses the public
 //! OAuth/Responses flow documented for open-source clients, never an API key.
@@ -30,7 +30,7 @@ use tokio::{
     time::timeout,
 };
 
-pub const PROVIDER_ID: &str = "loom-chatgpt-plan";
+pub const PROVIDER_ID: &str = "crewbot-chatgpt-plan";
 pub const PROVIDER_NAME: &str = "ChatGPT plan";
 pub const BASE_URL: &str = "https://api.openai.com/v1";
 
@@ -150,11 +150,11 @@ pub async fn start(
     if crate::server::is_headless() || st.gui_runtime.lock().unwrap().is_none() {
         return Err(error(
             StatusCode::SERVICE_UNAVAILABLE,
-            "ChatGPT account sign-in is available only in Loom's desktop app.",
+            "ChatGPT account sign-in is available only in CrewBot's desktop app.",
         ));
     }
 
-    let port = crate::db::env_var("LOOM_PORT")
+    let port = crate::db::env_var("CREWBOT_PORT")
         .and_then(|value| value.parse::<u16>().ok())
         .unwrap_or(8787);
     let redirect_uri = format!("http://127.0.0.1:{port}/auth/callback");
@@ -164,7 +164,7 @@ pub async fn start(
         None => load_or_create_host_id().map_err(|_| {
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "Loom could not prepare its local sign-in storage.",
+                "CrewBot could not prepare its local sign-in storage.",
             )
         })?,
     };
@@ -204,7 +204,7 @@ pub async fn start(
             .append_pair("code_challenge", &challenge)
             .append_pair("ext_agent_host_id", &host_id);
         if client_id == "dynamic_agent_client" {
-            query.append_pair("agent_name_hint", "Loom");
+            query.append_pair("agent_name_hint", "CrewBot");
         } else if let Some(credentials) = existing.as_ref() {
             query
                 .append_pair("id_token_hint", &credentials.id_token)
@@ -254,7 +254,7 @@ pub async fn status(Path(id): Path<String>) -> Json<Value> {
         AttemptState::Failed => ("failed", attempt.error.clone()),
         AttemptState::Expired => (
             "expired",
-            Some("Sign-in expired. Start again in Loom.".to_string()),
+            Some("Sign-in expired. Start again in CrewBot.".to_string()),
         ),
     };
     Json(json!({ "status": status, "message": message }))
@@ -374,7 +374,7 @@ pub async fn callback(
         if existing.subject != identity.sub {
             mark_failed(
                 state,
-                "This Loom connection is already linked to another ChatGPT account. Disconnect it first.",
+                "This CrewBot connection is already linked to another ChatGPT account. Disconnect it first.",
             );
             return callback_page(false);
         }
@@ -413,7 +413,7 @@ pub async fn callback(
             current.state = AttemptState::Failed;
             current.verifier.clear();
             current.nonce.clear();
-            current.error = Some("Loom could not save the ChatGPT sign-in.".to_string());
+            current.error = Some("CrewBot could not save the ChatGPT sign-in.".to_string());
             return callback_page(false);
         }
         if let Err(message) = save_provider(&st, Vec::new()) {
@@ -449,7 +449,7 @@ async fn exchange_code(
         ])
         .send()
         .await
-        .map_err(|_| "Loom could not reach ChatGPT to finish sign-in.".to_string())?;
+        .map_err(|_| "CrewBot could not reach ChatGPT to finish sign-in.".to_string())?;
     let status = response.status();
     if !status.is_success() {
         return Err(format!(
@@ -482,12 +482,12 @@ async fn verify_identity(
         .timeout(Duration::from_secs(15))
         .send()
         .await
-        .map_err(|_| "Loom could not verify ChatGPT's identity token.".to_string())?
+        .map_err(|_| "CrewBot could not verify ChatGPT's identity token.".to_string())?
         .error_for_status()
-        .map_err(|_| "Loom could not verify ChatGPT's identity token.".to_string())?
+        .map_err(|_| "CrewBot could not verify ChatGPT's identity token.".to_string())?
         .json::<JwkSet>()
         .await
-        .map_err(|_| "Loom could not read ChatGPT's signing keys.".to_string())?;
+        .map_err(|_| "CrewBot could not read ChatGPT's signing keys.".to_string())?;
     let key = jwks
         .keys
         .iter()
@@ -528,7 +528,7 @@ pub fn is_connected() -> bool {
 }
 
 /// Read ChatGPT plan limits through Codex App Server's supported account RPC.
-/// Loom's direct ChatGPT sign-in remains available for chat inference, while
+/// CrewBot's direct ChatGPT sign-in remains available for chat inference, while
 /// the local Codex runtime owns the separate account session used for limits.
 pub async fn usage() -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let (payload, account) = codex_app_server_rate_limits()
@@ -541,7 +541,7 @@ pub async fn usage() -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     {
         return Err(error(
             StatusCode::SERVICE_UNAVAILABLE,
-            "The local Codex runtime is not signed in with a ChatGPT account. Sign in to Codex with the same account you use for Loom, then refresh Usage.",
+            "The local Codex runtime is not signed in with a ChatGPT account. Sign in to Codex with the same account you use for CrewBot, then refresh Usage.",
         ));
     }
     if payload.get("rateLimits").is_none_or(Value::is_null)
@@ -572,9 +572,9 @@ async fn codex_app_server_rate_limits() -> Result<(Value, Value), String> {
         .spawn()
         .map_err(|source| {
             if source.kind() == std::io::ErrorKind::NotFound {
-                "Loom could not find a Codex App Server runtime. It checks `codex` on PATH and the OpenBot-managed runtime on Linux. If neither is available, install Codex CLI, sign in with the same ChatGPT account, then refresh Usage. Loom's Providers & Agents sign-in remains separate and can still be used for chat.".to_string()
+                "CrewBot could not find a Codex App Server runtime. It checks `codex` on PATH and the OpenBot-managed runtime on Linux. If neither is available, install Codex CLI, sign in with the same ChatGPT account, then refresh Usage. CrewBot's Providers & Agents sign-in remains separate and can still be used for chat.".to_string()
             } else {
-                "Loom could not start Codex App Server. Check that the local Codex runtime is available to Loom, then refresh Usage.".to_string()
+                "CrewBot could not start Codex App Server. Check that the local Codex runtime is available to CrewBot, then refresh Usage.".to_string()
             }
         })?;
     let Some(mut stdin) = child.stdin.take() else {
@@ -594,8 +594,8 @@ async fn codex_app_server_rate_limits() -> Result<(Value, Value), String> {
             "id": 0,
             "params": {
                 "clientInfo": {
-                    "name": "loom",
-                    "title": "Loom",
+                    "name": "crewbot",
+                    "title": "CrewBot",
                     "version": env!("CARGO_PKG_VERSION"),
                 }
             }
@@ -697,7 +697,7 @@ async fn codex_app_server_rate_limits() -> Result<(Value, Value), String> {
 }
 
 fn codex_app_server_command() -> std::ffi::OsString {
-    if let Some(command) = std::env::var_os("LOOM_CODEX_CLI").filter(|value| !value.is_empty()) {
+    if let Some(command) = std::env::var_os("CREWBOT_CODEX_CLI").filter(|value| !value.is_empty()) {
         return command;
     }
     if let Some(command) = codex_on_path() {
@@ -786,16 +786,16 @@ async fn send_app_server_message(
     message: &Value,
 ) -> Result<(), String> {
     let mut encoded = serde_json::to_vec(message)
-        .map_err(|_| "Loom could not prepare the Codex App Server request.".to_string())?;
+        .map_err(|_| "CrewBot could not prepare the Codex App Server request.".to_string())?;
     encoded.push(b'\n');
     stdin
         .write_all(&encoded)
         .await
-        .map_err(|_| "Loom could not send a request to Codex App Server.".to_string())?;
+        .map_err(|_| "CrewBot could not send a request to Codex App Server.".to_string())?;
     stdin
         .flush()
         .await
-        .map_err(|_| "Loom could not send a request to Codex App Server.".to_string())
+        .map_err(|_| "CrewBot could not send a request to Codex App Server.".to_string())
 }
 
 async fn read_app_server_response(
@@ -807,7 +807,7 @@ async fn read_app_server_response(
         let bytes = reader
             .read_line(&mut line)
             .await
-            .map_err(|_| "Loom could not read Codex App Server's response.".to_string())?;
+            .map_err(|_| "CrewBot could not read Codex App Server's response.".to_string())?;
         if bytes == 0 {
             return Err("Codex App Server closed before returning plan usage. Sign in to Codex with the same ChatGPT account, then refresh Usage.".into());
         }
@@ -940,7 +940,7 @@ pub async fn disconnect(
         *st.config.lock().unwrap() = previous;
         return Err(error(
             StatusCode::INTERNAL_SERVER_ERROR,
-            "Loom could not update provider settings.",
+            "CrewBot could not update provider settings.",
         ));
     }
     if remove_credentials().is_err() {
@@ -949,12 +949,12 @@ pub async fn disconnect(
         if rollback_result.is_err() {
             return Err(error(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "Loom could not remove the saved ChatGPT sign-in or restore provider settings.",
+                "CrewBot could not remove the saved ChatGPT sign-in or restore provider settings.",
             ));
         }
         return Err(error(
             StatusCode::INTERNAL_SERVER_ERROR,
-            "Loom could not remove the saved ChatGPT sign-in.",
+            "CrewBot could not remove the saved ChatGPT sign-in.",
         ));
     }
     Ok(Json(json!({ "connected": false })))
@@ -968,7 +968,7 @@ pub async fn fetch_models() -> Result<Vec<String>, String> {
         .timeout(Duration::from_secs(25))
         .send()
         .await
-        .map_err(|_| "Loom could not retrieve the ChatGPT model list.".to_string())?;
+        .map_err(|_| "CrewBot could not retrieve the ChatGPT model list.".to_string())?;
     let status = response.status();
     if !status.is_success() {
         return Err(format!(
@@ -1000,14 +1000,14 @@ pub async fn fetch_models() -> Result<Vec<String>, String> {
 
 pub async fn access_token() -> Result<String, String> {
     let credentials = load_credentials()
-        .map_err(|_| "Loom could not read the saved ChatGPT sign-in.".to_string())?
+        .map_err(|_| "CrewBot could not read the saved ChatGPT sign-in.".to_string())?
         .ok_or_else(|| "Connect a ChatGPT account in Providers & Agents first.".to_string())?;
     if credentials.expires_at > unix_now().saturating_add(60) {
         return Ok(credentials.access_token);
     }
     let _guard = refresh_lock().lock().await;
     let credentials = load_credentials()
-        .map_err(|_| "Loom could not read the saved ChatGPT sign-in.".to_string())?
+        .map_err(|_| "CrewBot could not read the saved ChatGPT sign-in.".to_string())?
         .ok_or_else(|| "Connect a ChatGPT account in Providers & Agents first.".to_string())?;
     if credentials.expires_at > unix_now().saturating_add(60) {
         return Ok(credentials.access_token);
@@ -1027,7 +1027,7 @@ pub async fn access_token() -> Result<String, String> {
         .send()
         .await
         .map_err(|_| {
-            "Loom could not refresh the ChatGPT sign-in. Reconnect it in Providers & Agents."
+            "CrewBot could not refresh the ChatGPT sign-in. Reconnect it in Providers & Agents."
                 .to_string()
         })?;
     let status = response.status();
@@ -1060,7 +1060,7 @@ pub async fn access_token() -> Result<String, String> {
         return Err("ChatGPT no longer permits plan-based model access. Reconnect the account in Providers & Agents.".into());
     }
     save_credentials(&refreshed)
-        .map_err(|_| "Loom could not safely save the refreshed ChatGPT sign-in.".to_string())?;
+        .map_err(|_| "CrewBot could not safely save the refreshed ChatGPT sign-in.".to_string())?;
     Ok(refreshed.access_token)
 }
 
@@ -1090,7 +1090,7 @@ fn save_provider(st: &std::sync::Arc<AppState>, models: Vec<String>) -> Result<(
     };
     if crate::save_config(&updated).is_err() {
         *st.config.lock().unwrap() = previous;
-        return Err("Loom could not save the ChatGPT provider. Try connecting again.".into());
+        return Err("CrewBot could not save the ChatGPT provider. Try connecting again.".into());
     }
     Ok(())
 }
@@ -1106,11 +1106,11 @@ fn mark_failed(state: &str, message: &str) {
 
 fn callback_page(success: bool) -> Response {
     let (title, message) = if success {
-        ("ChatGPT connected", "Return to Loom to choose a model.")
+        ("ChatGPT connected", "Return to CrewBot to choose a model.")
     } else {
         (
             "ChatGPT sign-in not completed",
-            "Return to Loom and check the connection status, then try again if needed.",
+            "Return to CrewBot and check the connection status, then try again if needed.",
         )
     };
     Html(format!(

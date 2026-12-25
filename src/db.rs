@@ -46,6 +46,7 @@ pub struct MemoryRecord {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MemoryEntry {
+    pub id: String,
     pub scope: String,
     pub conversation_id: String,
     pub conversation_title: Option<String>,
@@ -135,6 +136,15 @@ fn open_database(path: PathBuf) -> anyhow::Result<Connection> {
             updated_at INTEGER NOT NULL,
             PRIMARY KEY(scope, conversation_id)
         );
+        CREATE TABLE IF NOT EXISTS agent_memory_items (
+            id TEXT PRIMARY KEY,
+            scope TEXT NOT NULL,
+            conversation_id TEXT NOT NULL DEFAULT '',
+            content TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_agent_memory_items_scope ON agent_memory_items(scope, conversation_id, updated_at DESC);
         CREATE INDEX IF NOT EXISTS idx_team_runs_conversation ON team_runs(conversation_id, created_at);
         CREATE INDEX IF NOT EXISTS idx_team_run_messages_message ON team_run_messages(message_id);
         CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id, created_at);
@@ -178,7 +188,7 @@ fn open_database(path: PathBuf) -> anyhow::Result<Connection> {
 }
 
 /// Move chats created for the reserved Megathread Agent into its private store.
-/// Older Loom builds only read `chats.db`, so removing these rows there keeps
+/// Older CrewBot builds only read `chats.db`, so removing these rows there keeps
 /// the dedicated pet and its transcript out of their normal chat list.
 pub fn isolate_megathread_conversations(
     regular: &mut Connection,
@@ -280,7 +290,7 @@ pub fn isolate_megathread_conversations(
     }
 }
 
-/// Read a Loom environment variable.
+/// Read a CrewBot environment variable.
 pub fn env_var(name: &str) -> Option<String> {
     std::env::var(name).ok()
 }
@@ -289,14 +299,14 @@ pub fn data_dir() -> PathBuf {
     let base = std::env::var("XDG_DATA_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|_| home().join(".local/share"));
-    base.join("loom")
+    base.join("crewbot")
 }
 
 pub fn config_dir() -> PathBuf {
     let base = std::env::var("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|_| home().join(".config"));
-    base.join("loom")
+    base.join("crewbot")
 }
 
 pub fn home() -> PathBuf {
@@ -458,7 +468,7 @@ pub fn memory_record(
     scope: &str,
     conversation_id: &str,
 ) -> rusqlite::Result<Option<MemoryRecord>> {
-    conn.query_row(
+    let legacy = conn.query_row(
         "SELECT content, updated_at FROM agent_memories WHERE scope = ?1 AND conversation_id = ?2",
         params![scope, conversation_id],
         |row| {
@@ -467,8 +477,36 @@ pub fn memory_record(
                 updated_at: row.get(1)?,
             })
         },
-    )
-    .optional()
+    ).optional()?;
+    let mut stmt = conn.prepare(
+        "SELECT content, updated_at FROM agent_memory_items WHERE scope = ?1 AND conversation_id = ?2 ORDER BY created_at, id",
+    )?;
+    let items = stmt
+        .query_map(params![scope, conversation_id], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    if legacy.is_none() && items.is_empty() {
+        return Ok(None);
+    }
+    let mut parts = Vec::with_capacity(items.len() + usize::from(legacy.is_some()));
+    let mut updated_at = 0;
+    if let Some(record) = legacy {
+        updated_at = updated_at.max(record.updated_at);
+        if !record.content.trim().is_empty() {
+            parts.push(record.content);
+        }
+    }
+    for (content, item_updated_at) in items {
+        updated_at = updated_at.max(item_updated_at);
+        if !content.trim().is_empty() {
+            parts.push(content);
+        }
+    }
+    Ok(Some(MemoryRecord {
+        content: parts.join("\n\n"),
+        updated_at,
+    }))
 }
 
 pub fn put_memory(
@@ -496,24 +534,101 @@ pub fn put_memory(
 
 pub fn list_memories(conn: &Connection) -> rusqlite::Result<Vec<MemoryEntry>> {
     let mut stmt = conn.prepare(
-        "SELECT m.scope, m.conversation_id, c.title, m.content, m.updated_at
-         FROM agent_memories m
-         LEFT JOIN conversations c ON m.scope = 'team_chat' AND c.id = m.conversation_id
-         WHERE m.scope IN ('global', 'team_chat')
-         ORDER BY CASE m.scope WHEN 'global' THEN 0 ELSE 1 END, m.updated_at DESC",
+        "SELECT id, scope, conversation_id, conversation_title, content, updated_at FROM (
+             SELECT 'legacy:' || m.scope || ':' || m.conversation_id AS id,
+                    m.scope, m.conversation_id, c.title AS conversation_title, m.content, m.updated_at
+             FROM agent_memories m
+             LEFT JOIN conversations c ON m.scope = 'team_chat' AND c.id = m.conversation_id
+             WHERE m.scope IN ('global', 'team_chat')
+             UNION ALL
+             SELECT i.id, i.scope, i.conversation_id, c.title AS conversation_title, i.content, i.updated_at
+             FROM agent_memory_items i
+             LEFT JOIN conversations c ON i.scope = 'team_chat' AND c.id = i.conversation_id
+             WHERE i.scope IN ('global', 'team_chat')
+         ) ORDER BY CASE scope WHEN 'global' THEN 0 ELSE 1 END, updated_at DESC, id",
     )?;
     let memories = stmt
         .query_map([], |row| {
             Ok(MemoryEntry {
-                scope: row.get(0)?,
-                conversation_id: row.get(1)?,
-                conversation_title: row.get(2)?,
-                content: row.get(3)?,
-                updated_at: row.get(4)?,
+                id: row.get(0)?,
+                scope: row.get(1)?,
+                conversation_id: row.get(2)?,
+                conversation_title: row.get(3)?,
+                content: row.get(4)?,
+                updated_at: row.get(5)?,
             })
         })?
         .collect();
     memories
+}
+
+pub fn save_memory_item(
+    conn: &Connection,
+    scope: &str,
+    conversation_id: &str,
+    content: &str,
+) -> rusqlite::Result<MemoryEntry> {
+    if let Some(existing_id) = conn
+        .query_row(
+            "SELECT id FROM agent_memory_items WHERE scope = ?1 AND conversation_id = ?2 AND content = ?3 LIMIT 1",
+            params![scope, conversation_id, content],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?
+    {
+        let updated_at = now();
+        conn.execute(
+            "UPDATE agent_memory_items SET updated_at = ?1 WHERE id = ?2",
+            params![updated_at, existing_id],
+        )?;
+        return Ok(MemoryEntry {
+            id: existing_id,
+            scope: scope.to_string(),
+            conversation_id: conversation_id.to_string(),
+            conversation_title: None,
+            content: content.to_string(),
+            updated_at,
+        });
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    let updated_at = now();
+    conn.execute(
+        "INSERT INTO agent_memory_items(id, scope, conversation_id, content, created_at, updated_at) VALUES(?1, ?2, ?3, ?4, ?5, ?5)",
+        params![id, scope, conversation_id, content, updated_at],
+    )?;
+    Ok(MemoryEntry {
+        id,
+        scope: scope.to_string(),
+        conversation_id: conversation_id.to_string(),
+        conversation_title: None,
+        content: content.to_string(),
+        updated_at,
+    })
+}
+
+pub fn update_memory_item(
+    conn: &Connection,
+    id: &str,
+    scope: &str,
+    conversation_id: &str,
+    content: &str,
+) -> rusqlite::Result<bool> {
+    Ok(conn.execute(
+        "UPDATE agent_memory_items SET content = ?1, updated_at = ?2 WHERE id = ?3 AND scope = ?4 AND conversation_id = ?5",
+        params![content, now(), id, scope, conversation_id],
+    )? > 0)
+}
+
+pub fn delete_memory_item(
+    conn: &Connection,
+    id: &str,
+    scope: &str,
+    conversation_id: &str,
+) -> rusqlite::Result<bool> {
+    Ok(conn.execute(
+        "DELETE FROM agent_memory_items WHERE id = ?1 AND scope = ?2 AND conversation_id = ?3",
+        params![id, scope, conversation_id],
+    )? > 0)
 }
 
 pub fn delete_memory(
@@ -595,6 +710,33 @@ pub fn mark_message_failed_with_reason(
          WHERE id = ?1 AND role = 'user'",
         params![message_id, reason],
     )
+}
+
+pub fn mark_message_memory_saved(conn: &Connection, message_id: &str) -> rusqlite::Result<usize> {
+    conn.execute(
+        "UPDATE messages SET meta = json_set(CASE WHEN json_valid(meta) THEN meta ELSE '{}' END, '$.memory_saved', json('true')) WHERE id = ?1",
+        [message_id],
+    )
+}
+
+pub fn mark_latest_message_memory_saved(
+    conn: &Connection,
+    conversation_id: &str,
+    content: &str,
+) -> rusqlite::Result<Option<String>> {
+    let message_id = conn
+        .query_row(
+            "SELECT id FROM messages WHERE conversation_id = ?1 AND role = 'assistant' AND content = ?2 ORDER BY rowid DESC LIMIT 1",
+            params![conversation_id, content],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?;
+    if let Some(message_id) = message_id {
+        mark_message_memory_saved(conn, &message_id)?;
+        Ok(Some(message_id))
+    } else {
+        Ok(None)
+    }
 }
 
 pub fn add_message(

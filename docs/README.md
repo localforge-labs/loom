@@ -1,6 +1,6 @@
-# Loom documentation
+# CrewBot documentation
 
-Loom is a local-first desktop chat app built with a Rust service and a React interface. This directory documents how to install, configure, use, develop, and connect to it.
+CrewBot is a local-first desktop chat app built with a Rust service and a React interface. This directory documents how to install, configure, use, develop, and connect to it.
 
 ## Start here
 
@@ -33,10 +33,10 @@ Loom is a local-first desktop chat app built with a Rust service and a React int
 - Chat history, provider settings, and skill configuration are stored locally. Account identity is handled by the configured account service.
 - The MCP server is a read-only interface for external clients and built-in Agents. It does not expose conversation contents, arbitrary files, credentials, or write operations.
 - Built-in Agents call the local MCP server through a scoped tool loop. Settings offers Balanced, Manual, and Full access approval modes; see the [MCP guide](mcp.md).
-- The account service stores connected headless server links only; chat history, provider settings, and Agent setup stay on each Loom instance. General cloud backup and chat sync are not implemented.
+- The account service stores connected headless server links only; chat history, provider settings, and Agent setup stay on each CrewBot instance. General cloud backup and chat sync are not implemented.
 
 The source README remains the concise overview. This directory is the detailed product and developer reference.
 
 ## Current interface screenshots
 
-The screenshots use synthetic data: [empty chat](screenshot-empty.png), [providers and Agents](providers.png), [team setup](team.png), and [settings](settings.png). The root [README](../README.md) shows the current empty-chat view.
+The screenshots use synthetic data: [chat with a permission request](screenshot.png), [empty chat](screenshot-empty.png), [providers and Agents](providers.png), [integrations](integrations.png), [team setup](team.png), and [settings](settings.png). The root [README](../README.md) shows the current chat, integrations, and empty-chat views.

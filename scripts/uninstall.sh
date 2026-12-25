@@ -2,7 +2,7 @@
 set -euo pipefail
 
 fail() {
-  printf 'Loom uninstall: %s\n' "$1" >&2
+  printf 'CrewBot uninstall: %s\n' "$1" >&2
   exit 1
 }
 
@@ -12,23 +12,23 @@ fi
 
 : "${HOME:?HOME must be set}"
 
-LOOM_PREFIX=${LOOM_PREFIX:-"$HOME/.local"}
+CREWBOT_PREFIX=${CREWBOT_PREFIX:-"$HOME/.local"}
 XDG_DATA_HOME=${XDG_DATA_HOME:-"$HOME/.local/share"}
 export XDG_DATA_HOME
 
-case "$LOOM_PREFIX" in
+case "$CREWBOT_PREFIX" in
   /*) ;;
-  *) fail 'LOOM_PREFIX must be an absolute path.' ;;
+  *) fail 'CREWBOT_PREFIX must be an absolute path.' ;;
 esac
 case "$XDG_DATA_HOME" in
   /*) ;;
   *) fail 'XDG_DATA_HOME must be an absolute path.' ;;
 esac
 
-while [[ "$LOOM_PREFIX" == */ && "$LOOM_PREFIX" != / ]]; do
-  LOOM_PREFIX=${LOOM_PREFIX%/}
+while [[ "$CREWBOT_PREFIX" == */ && "$CREWBOT_PREFIX" != / ]]; do
+  CREWBOT_PREFIX=${CREWBOT_PREFIX%/}
 done
-[[ "$LOOM_PREFIX" != / ]] || fail 'LOOM_PREFIX cannot be the filesystem root.'
+[[ "$CREWBOT_PREFIX" != / ]] || fail 'CREWBOT_PREFIX cannot be the filesystem root.'
 
 desktop_dir=''
 if command -v xdg-user-dir >/dev/null 2>&1; then
@@ -39,24 +39,24 @@ if [[ -z "$desktop_dir" && -d "$HOME/Desktop" ]]; then
 fi
 
 paths=(
-  "$LOOM_PREFIX/bin/loom"
-  "$XDG_DATA_HOME/applications/loom.desktop"
-  "$XDG_DATA_HOME/icons/hicolor/512x512/apps/loom.png"
+  "$CREWBOT_PREFIX/bin/crewbot"
+  "$XDG_DATA_HOME/applications/crewbot.desktop"
+  "$XDG_DATA_HOME/icons/hicolor/512x512/apps/crewbot.png"
 )
-if [[ "$desktop_dir" == /* && -d "$desktop_dir" && -f "$desktop_dir/loom.desktop" ]] \
-  && grep -Fqx "Name=Loom" "$desktop_dir/loom.desktop" \
-  && grep -Fqx "TryExec=$LOOM_PREFIX/bin/loom" "$desktop_dir/loom.desktop"; then
-  paths+=("$desktop_dir/loom.desktop")
+if [[ "$desktop_dir" == /* && -d "$desktop_dir" && -f "$desktop_dir/crewbot.desktop" ]] \
+  && grep -Fqx "Name=CrewBot" "$desktop_dir/crewbot.desktop" \
+  && grep -Fqx "TryExec=$CREWBOT_PREFIX/bin/crewbot" "$desktop_dir/crewbot.desktop"; then
+  paths+=("$desktop_dir/crewbot.desktop")
 fi
 
-desktop_file="$XDG_DATA_HOME/applications/loom.desktop"
+desktop_file="$XDG_DATA_HOME/applications/crewbot.desktop"
 xdg_menu_safe=1
 if [[ "$HOME$XDG_DATA_HOME" == *[[:space:]]* ]]; then
   xdg_menu_safe=0
 fi
 if command -v xdg-desktop-menu >/dev/null 2>&1 && [[ -f "$desktop_file" ]] && (( xdg_menu_safe )); then
   if ! xdg-desktop-menu uninstall --mode user "$desktop_file" >/dev/null 2>&1; then
-    printf 'Loom uninstall: warning: XDG menu unregistration failed.\n' >&2
+    printf 'CrewBot uninstall: warning: XDG menu unregistration failed.\n' >&2
   fi
 fi
 
@@ -71,28 +71,28 @@ for path in "${paths[@]}"; do
 done
 
 if (( removed == 0 )); then
-  printf 'Loom application files were already absent.\n'
+  printf 'CrewBot application files were already absent.\n'
 fi
 
 icon_theme_dir="$XDG_DATA_HOME/icons/hicolor"
 if command -v gtk-update-icon-cache >/dev/null 2>&1; then
   if ! gtk-update-icon-cache --force --ignore-theme-index "$icon_theme_dir" >/dev/null 2>&1; then
-    printf 'Loom uninstall: warning: icon cache refresh failed.\n' >&2
+    printf 'CrewBot uninstall: warning: icon cache refresh failed.\n' >&2
   fi
 fi
 if command -v update-desktop-database >/dev/null 2>&1; then
   if ! update-desktop-database "$XDG_DATA_HOME/applications" >/dev/null 2>&1; then
-    printf 'Loom uninstall: warning: desktop database refresh failed.\n' >&2
+    printf 'CrewBot uninstall: warning: desktop database refresh failed.\n' >&2
   fi
 fi
 if command -v kbuildsycoca6 >/dev/null 2>&1; then
   if ! kbuildsycoca6 --noincremental >/dev/null 2>&1; then
-    printf 'Loom uninstall: warning: KDE application cache refresh failed.\n' >&2
+    printf 'CrewBot uninstall: warning: KDE application cache refresh failed.\n' >&2
   fi
 elif command -v kbuildsycoca5 >/dev/null 2>&1; then
   if ! kbuildsycoca5 --noincremental >/dev/null 2>&1; then
-    printf 'Loom uninstall: warning: KDE application cache refresh failed.\n' >&2
+    printf 'CrewBot uninstall: warning: KDE application cache refresh failed.\n' >&2
   fi
 fi
 
-printf 'Loom configuration, credentials, and chat data were left untouched.\n'
+printf 'CrewBot configuration, credentials, and chat data were left untouched.\n'

@@ -8,8 +8,8 @@ use std::{
 use tokio::net::lookup_host;
 
 pub const INTERNET_ACCESS_SKILL_ID: &str = "internet-access";
-pub const WEB_SEARCH_TOOL: &str = "loom_web_search";
-pub const OPEN_WEBPAGE_TOOL: &str = "loom_open_webpage";
+pub const WEB_SEARCH_TOOL: &str = "crewbot_web_search";
+pub const OPEN_WEBPAGE_TOOL: &str = "crewbot_open_webpage";
 
 const SEARCH_ENDPOINT: &str = "https://html.duckduckgo.com/html/";
 const MAX_REDIRECTS: usize = 3;
@@ -25,7 +25,7 @@ pub fn is_tool(name: &str) -> bool {
 pub fn tool_description(name: &str) -> Option<&'static str> {
     match name {
         WEB_SEARCH_TOOL => Some("Search the public web and return a short list of result titles, URLs, and snippets. The search query is sent to DuckDuckGo."),
-        OPEN_WEBPAGE_TOOL => Some("Read text from a public HTTP or HTTPS webpage. Loom sends a GET request without cookies or credentials and returns extracted page text."),
+        OPEN_WEBPAGE_TOOL => Some("Read text from a public HTTP or HTTPS webpage. CrewBot sends a GET request without cookies or credentials and returns extracted page text."),
         _ => None,
     }
 }
@@ -156,7 +156,7 @@ async fn open_webpage(arguments: &Value) -> Result<Value, String> {
         || content_type.contains("text/plain")
         || content_type.contains("application/xhtml+xml"))
     {
-        return Err("Loom can read HTML and plain-text pages, not this file type.".to_string());
+        return Err("CrewBot can read HTML and plain-text pages, not this file type.".to_string());
     }
     let source = String::from_utf8_lossy(&bytes);
     let title = html_element_text(&source, "title").unwrap_or_default();
@@ -200,7 +200,7 @@ async fn fetch_public_url(mut current: Url) -> Result<(Url, String, Vec<u8>), St
                 })?;
                 if current.scheme() == "https" && next.scheme() != "https" {
                     return Err(
-                        "Loom blocked a redirect from HTTPS to an insecure page.".to_string()
+                        "CrewBot blocked a redirect from HTTPS to an insecure page.".to_string()
                     );
                 }
                 current = next;
@@ -239,7 +239,7 @@ async fn public_client(url: &Url) -> Result<Client, String> {
     let expected_port = if scheme == "https" { 443 } else { 80 };
     if port != expected_port {
         return Err(
-            "For safety, Loom only reads web pages on the standard HTTP and HTTPS ports."
+            "For safety, CrewBot only reads web pages on the standard HTTP and HTTPS ports."
                 .to_string(),
         );
     }
@@ -252,14 +252,14 @@ async fn public_client(url: &Url) -> Result<Client, String> {
         .timeout(Duration::from_secs(8))
         .no_proxy()
         .user_agent(concat!(
-            "Loom/",
+            "CrewBot/",
             env!("CARGO_PKG_VERSION"),
             " public web access"
         ));
 
     if let Ok(ip) = unbracketed_host.parse::<IpAddr>() {
         if !is_public_ip(ip) {
-            return Err("Loom can only read public Internet addresses.".to_string());
+            return Err("CrewBot can only read public Internet addresses.".to_string());
         }
     } else {
         let addresses = lookup_host((unbracketed_host, port))
@@ -267,7 +267,7 @@ async fn public_client(url: &Url) -> Result<Client, String> {
             .map_err(|_| "Could not resolve the public webpage host.".to_string())?
             .collect::<Vec<_>>();
         if addresses.is_empty() || addresses.iter().any(|address| !is_public_ip(address.ip())) {
-            return Err("Loom blocked this host because it does not resolve only to public Internet addresses.".to_string());
+            return Err("CrewBot blocked this host because it does not resolve only to public Internet addresses.".to_string());
         }
         let first = addresses
             .iter()
@@ -277,7 +277,7 @@ async fn public_client(url: &Url) -> Result<Client, String> {
     }
     builder
         .build()
-        .map_err(|_| "Loom could not prepare a safe web connection.".to_string())
+        .map_err(|_| "CrewBot could not prepare a safe web connection.".to_string())
 }
 
 async fn response_bytes(response: Response) -> Result<Vec<u8>, String> {
@@ -285,14 +285,14 @@ async fn response_bytes(response: Response) -> Result<Vec<u8>, String> {
         .content_length()
         .is_some_and(|length| length > MAX_RESPONSE_BYTES as u64)
     {
-        return Err("The webpage is larger than Loom's 1 MB read limit.".to_string());
+        return Err("The webpage is larger than CrewBot's 1 MB read limit.".to_string());
     }
     let mut stream = response.bytes_stream();
     let mut bytes = Vec::new();
     while let Some(chunk) = stream.next().await {
         let chunk = chunk.map_err(|_| "The webpage response ended unexpectedly.".to_string())?;
         if bytes.len() + chunk.len() > MAX_RESPONSE_BYTES {
-            return Err("The webpage is larger than Loom's 1 MB read limit.".to_string());
+            return Err("The webpage is larger than CrewBot's 1 MB read limit.".to_string());
         }
         bytes.extend_from_slice(&chunk);
     }
@@ -595,7 +595,7 @@ fn decode_entities(value: &str) -> String {
 fn truncate_chars(value: &str, limit: usize) -> String {
     let mut truncated = value.chars().take(limit).collect::<String>();
     if value.chars().count() > limit {
-        truncated.push_str("\n[Page text truncated by Loom.] ");
+        truncated.push_str("\n[Page text truncated by CrewBot.] ");
     }
     truncated
 }
@@ -749,6 +749,6 @@ mod tests {
     #[test]
     fn long_page_text_is_truncated_with_a_notice() {
         let text = truncate_chars("abcdef", 3);
-        assert_eq!(text, "abc\n[Page text truncated by Loom.] ");
+        assert_eq!(text, "abc\n[Page text truncated by CrewBot.] ");
     }
 }
